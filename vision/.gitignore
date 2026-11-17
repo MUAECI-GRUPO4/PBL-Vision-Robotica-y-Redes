@@ -17,3 +17,6 @@ informe/*.out
 informe/*.toc
 informe/*.fls
 informe/*.fdb_latexmk
+
+# salidas de pruebas (se regeneran)
+tests/salida/

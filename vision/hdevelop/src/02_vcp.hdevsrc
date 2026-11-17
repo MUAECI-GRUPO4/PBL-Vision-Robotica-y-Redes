@@ -28,12 +28,13 @@ get_dict_tuple (X, 'red.host', Host)
 get_dict_tuple (X, 'red.puerto', Puerto)
 get_dict_tuple (X, 'red.t_conexion_s', TCon)
 get_dict_tuple (X, 'red.t_resp_s', TResp)
+Abierto := 0
 try
     if (Rol == 'cliente')
         open_socket_connect (Host, Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Sock)
     else
-        get_dict_tuple (X, 's.acept_abierto', Abierto)
-        if (not Abierto)
+        get_dict_tuple (X, 's.acept_abierto', EscuchaAbierta)
+        if (not EscuchaAbierta)
             open_socket_accept (Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Acept)
             set_dict_tuple (X, 's.acept', Acept)
             set_dict_tuple (X, 's.acept_abierto', 1)
@@ -41,13 +42,22 @@ try
         get_dict_tuple (X, 's.acept', Acept)
         socket_accept_connect (Acept, 'true', Sock)
     endif
-    set_socket_param (Sock, ['timeout', 'TCP_NODELAY'], [TResp, 'on'])
+    Abierto := 1
+    set_socket_param (Sock, 'timeout', TResp)
+    set_socket_param (Sock, 'TCP_NODELAY', 'on')
     set_dict_tuple (X, 's.sock', Sock)
     set_dict_tuple (X, 's.buf', '')
     set_dict_tuple (X, 's.conectado', 1)
     Ok := 1
 catch (Ex)
-    log_msg (X, 'WARN', '', 'no se pudo abrir el enlace con ' + Host + ':' + Puerto + ' como ' + Rol + ' (error ' + Ex[0] + ')')
+    dev_get_exception_data (Ex, 'error_message', Mensaje)
+    log_msg (X, 'WARN', '', 'no se pudo abrir el enlace con ' + Host + ':' + Puerto + ' como ' + Rol + ' (error ' + Ex[0] + ': ' + Mensaje + ')')
+    if (Abierto)
+        try
+            close_socket (Sock)
+        catch (Ex2)
+        endtry
+    endif
 endtry
 return ()
 end procedure
@@ -274,6 +284,8 @@ procedure vcp_conectar (ic: X; oc: Ok)
 get_dict_tuple (X, 'red.backoff_min_s', BMin)
 get_dict_tuple (X, 'red.backoff_max_s', BMax)
 get_dict_tuple (X, 'red.reconexion_max_s', TMax)
+* Reconectar = cerrar lo que quede abierto y abrir de nuevo (sin conexiones huérfanas).
+vcp_cerrar (X)
 Espera := BMin
 count_seconds (Ini)
 Ok := 0

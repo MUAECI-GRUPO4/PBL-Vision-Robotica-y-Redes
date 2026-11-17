@@ -29,3 +29,16 @@
 - OCR en vista completa 768×608: 0,25–0,6 s por vista (CPU).
 - El resultado de Deep OCR no trae confianza por palabra: está en `char_candidates` (dict por palabra →
   tupla de dicts por carácter con `candidate` y `confidence`). Confianza de palabra = mínimo de caracteres.
+
+## Más trampas de HDevelop (sesión 1)
+- Los comentarios del `.hdev` se guardan **con** el `*` dentro de `<c>`: sin él la línea es inválida
+  («invalid program line: 1»). `tools/hdev_build.py` ya lo hace bien.
+- Subcadena en línea: `Texto{0:7}` (no existe `substr()` como función; sí el operador `tuple_substr`).
+- `set_socket_param` acepta **un** par nombre/valor por llamada (con dos da error 1402).
+- `get_exception_data` no existe: es `dev_get_exception_data (Ex, 'error_message', Msg)` o `Ex[0]`.
+- `open_file ... 'append'` exige que el fichero exista; no hay `rename_file`.
+- Los argumentos de salida de un procedimiento local se asignan por orden: un cambio de orden en la
+  llamada no da error y deja valores en la variable equivocada (causó el fallo de `robot_esperar_fin`).
+- `pkill -f patrón` mata también la shell que lo lanza si el patrón sale en su línea de órdenes.
+- DeepSeek (`deepseek -p`) no puede ejecutar `python3` en su sandbox («requires approval»): lo que
+  escriba hay que ejecutarlo y probarlo aquí.

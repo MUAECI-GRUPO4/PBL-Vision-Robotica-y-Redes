@@ -665,12 +665,13 @@
 <l>get_dict_tuple (X, 'red.puerto', Puerto)</l>
 <l>get_dict_tuple (X, 'red.t_conexion_s', TCon)</l>
 <l>get_dict_tuple (X, 'red.t_resp_s', TResp)</l>
+<l>Abierto := 0</l>
 <l>try</l>
 <l>    if (Rol == 'cliente')</l>
 <l>        open_socket_connect (Host, Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Sock)</l>
 <l>    else</l>
-<l>        get_dict_tuple (X, 's.acept_abierto', Abierto)</l>
-<l>        if (not Abierto)</l>
+<l>        get_dict_tuple (X, 's.acept_abierto', EscuchaAbierta)</l>
+<l>        if (not EscuchaAbierta)</l>
 <l>            open_socket_accept (Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Acept)</l>
 <l>            set_dict_tuple (X, 's.acept', Acept)</l>
 <l>            set_dict_tuple (X, 's.acept_abierto', 1)</l>
@@ -678,13 +679,22 @@
 <l>        get_dict_tuple (X, 's.acept', Acept)</l>
 <l>        socket_accept_connect (Acept, 'true', Sock)</l>
 <l>    endif</l>
-<l>    set_socket_param (Sock, ['timeout', 'TCP_NODELAY'], [TResp, 'on'])</l>
+<l>    Abierto := 1</l>
+<l>    set_socket_param (Sock, 'timeout', TResp)</l>
+<l>    set_socket_param (Sock, 'TCP_NODELAY', 'on')</l>
 <l>    set_dict_tuple (X, 's.sock', Sock)</l>
 <l>    set_dict_tuple (X, 's.buf', '')</l>
 <l>    set_dict_tuple (X, 's.conectado', 1)</l>
 <l>    Ok := 1</l>
 <l>catch (Ex)</l>
-<l>    log_msg (X, 'WARN', '', 'no se pudo abrir el enlace con ' + Host + ':' + Puerto + ' como ' + Rol + ' (error ' + Ex[0] + ')')</l>
+<l>    dev_get_exception_data (Ex, 'error_message', Mensaje)</l>
+<l>    log_msg (X, 'WARN', '', 'no se pudo abrir el enlace con ' + Host + ':' + Puerto + ' como ' + Rol + ' (error ' + Ex[0] + ': ' + Mensaje + ')')</l>
+<l>    if (Abierto)</l>
+<l>        try</l>
+<l>            close_socket (Sock)</l>
+<l>        catch (Ex2)</l>
+<l>        endtry</l>
+<l>    endif</l>
 <l>endtry</l>
 <l>return ()</l>
 </body>
@@ -1054,6 +1064,8 @@
 <l>get_dict_tuple (X, 'red.backoff_min_s', BMin)</l>
 <l>get_dict_tuple (X, 'red.backoff_max_s', BMax)</l>
 <l>get_dict_tuple (X, 'red.reconexion_max_s', TMax)</l>
+<c>* Reconectar = cerrar lo que quede abierto y abrir de nuevo (sin conexiones huérfanas).</c>
+<l>vcp_cerrar (X)</l>
 <l>Espera := BMin</l>
 <l>count_seconds (Ini)</l>
 <l>Ok := 0</l>
@@ -2293,7 +2305,7 @@
 <l>endwhile</l>
 <l>if (Fallo == '')</l>
 <l>    get_dict_tuple (P, 'seq_pend', Seq)</l>
-<l>    robot_esperar_fin (X, Seq, Cmd, TMax, AnguloAhora, Final)</l>
+<l>    robot_esperar_fin (X, Seq, Cmd, TMax, Final, AnguloAhora)</l>
 <l>    if (Final == 'hecho')</l>
 <l>        set_dict_tuple (P, 'seq_pend', -1)</l>
 <l>        if (Cmd == 'ROTAR')</l>

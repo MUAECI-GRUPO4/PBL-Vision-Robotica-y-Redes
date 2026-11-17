@@ -222,7 +222,7 @@ while (Seguir)
 endwhile
 if (Fallo == '')
     get_dict_tuple (P, 'seq_pend', Seq)
-    robot_esperar_fin (X, Seq, Cmd, TMax, AnguloAhora, Final)
+    robot_esperar_fin (X, Seq, Cmd, TMax, Final, AnguloAhora)
     if (Final == 'hecho')
         set_dict_tuple (P, 'seq_pend', -1)
         if (Cmd == 'ROTAR')
