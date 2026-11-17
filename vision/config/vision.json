@@ -1,0 +1,59 @@
+{
+  "red": {
+    "rol": "cliente",
+    "host": "127.0.0.1",
+    "puerto": 5600,
+    "t_conexion_s": 2.0,
+    "t_resp_s": 1.0,
+    "reintentos": 2,
+    "backoff_min_s": 0.5,
+    "backoff_max_s": 5.0,
+    "reconexion_max_s": 0,
+    "hb_periodo_s": 2.0,
+    "max_linea": 8192
+  },
+  "tiempos": {
+    "poll_s": 0.25,
+    "edad_max_ms": 1500,
+    "t_giro_max_s": 20,
+    "t_apilar_max_s": 40,
+    "t_pieza_max_s": 300,
+    "t_ocupado_s": 10,
+    "tol_angulo_deg": 3
+  },
+  "vision": {
+    "paso_grados": 30,
+    "score_sello_min": 0.70,
+    "dist_sellos_min_px": 60,
+    "escala_min": 0.8,
+    "escala_max": 1.25,
+    "serie_esperada": "038105243",
+    "serie_coinc_min": 5,
+    "conf_min": 0.30,
+    "plantilla_00": "modelos/sello_00.png",
+    "plantilla_01": "modelos/sello_01.png"
+  },
+  "camara": {
+    "modo": "archivo",
+    "fichero": "sim/camara/actual.png",
+    "dispositivo": "default",
+    "t_captura_s": 2.0,
+    "reintentos": 3
+  },
+  "imagenes": {
+    "carpeta": "imagenes",
+    "ancho_px": 480,
+    "calidad": 85,
+    "max": 200
+  },
+  "log": {
+    "carpeta": "logs",
+    "nivel": "INFO",
+    "consola": 1
+  },
+  "ejecucion": {
+    "max_piezas": 0,
+    "visualizar": 1,
+    "pausa_vista_s": 0
+  }
+}

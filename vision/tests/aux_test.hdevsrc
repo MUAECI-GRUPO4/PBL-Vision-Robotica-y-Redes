@@ -1,0 +1,28 @@
+* Utilidades mínimas de prueba: cuenta aciertos y fallos y los imprime en la consola.
+
+procedure t_ini (oc: T)
+create_dict (T)
+set_dict_tuple (T, 'ok', 0)
+set_dict_tuple (T, 'mal', 0)
+return ()
+end procedure
+
+procedure t_ok (ic: T, Nombre, Condicion)
+if (Condicion)
+    get_dict_tuple (T, 'ok', N)
+    set_dict_tuple (T, 'ok', N + 1)
+    consola ('  PASS ' + Nombre)
+else
+    get_dict_tuple (T, 'mal', N)
+    set_dict_tuple (T, 'mal', N + 1)
+    consola ('  FAIL ' + Nombre)
+endif
+return ()
+end procedure
+
+procedure t_fin (ic: T)
+get_dict_tuple (T, 'ok', A)
+get_dict_tuple (T, 'mal', B)
+consola ('RESULTADO: ' + A + ' ok, ' + B + ' fallos')
+return ()
+end procedure

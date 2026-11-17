@@ -1,0 +1,29 @@
+t_comun: JSON
+  PASS json_esc escapa comilla, barra y no imprimibles
+  PASS kv_n con decimales
+  PASS kv_n entero
+  PASS kv_t
+  PASS json_t con espacios (estilo Python)
+  PASS json_n real negativo
+  PASS json_n entero
+  PASS json_b true
+  PASS json_b false
+  PASS json_t desescapa comilla
+  PASS json_t valor vacío existe
+  PASS json_t clave ausente
+  PASS json_n sobre un texto no existe
+  PASS una clave dentro de un texto no se confunde
+  PASS json_n compacto
+t_comun: configuración
+  PASS config válida sin errores
+  PASS ruta relativa pasa a absoluta
+  PASS número leído de la config
+  PASS config mala: falta red.puerto
+  PASS config mala: red.rol de tipo incorrecto
+  PASS config mala: rango
+  PASS config inexistente da error legible
+t_comun: registro
+  PASS log filtra por nivel y marca pieza
+  PASS log sin pieza usa guion
+  PASS log solo tiene dos líneas
+RESULTADO: 25 ok, 0 fallos

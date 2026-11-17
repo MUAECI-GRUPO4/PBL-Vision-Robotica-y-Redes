@@ -7,7 +7,9 @@ Formato del fuente:
   procedure nombre (io: A, B; oo: C; ic: D; oc: E, F)   -> abre un procedimiento
   end procedure                                          -> lo cierra
   cualquier otra     -> línea de código (sangría conservada)
-El primer procedimiento debe llamarse main. Uso: hdev_build.py entrada.hdevsrc salida.hdev
+Fuera de un procedimiento solo se admiten comentarios (*) y líneas vacías.
+El primer procedimiento del primer fichero debe llamarse main. Varios ficheros de entrada se unen en uno.
+Uso: hdev_build.py salida.hdev entrada1.hdevsrc [entrada2.hdevsrc ...]
 """
 import re
 import sys
@@ -33,7 +35,7 @@ def linea(texto):
     if texto.strip() == "":
         return "<c></c>"
     if texto.lstrip().startswith("*"):
-        return "<c>" + escape(texto.lstrip()[1:].lstrip()) + "</c>"
+        return "<c>" + escape(texto.strip()) + "</c>"   # HDevelop guarda el '*' dentro del comentario
     return "<l>" + escape(texto.rstrip()) + "</l>"
 
 
@@ -65,7 +67,7 @@ def construir(fuente):
             actual = None
         elif actual is not None:
             actual["lineas"].append(linea(crudo))
-        elif crudo.strip():
+        elif crudo.strip() and not crudo.lstrip().startswith("*"):
             raise ValueError(f"línea {n}: código fuera de un procedimiento")
     if actual:
         raise ValueError("procedimiento sin cerrar")
@@ -85,9 +87,11 @@ def construir(fuente):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
-    with open(sys.argv[1], encoding="utf-8") as f:
-        salida = construir(f.read())
-    with open(sys.argv[2], "w", encoding="utf-8") as f:
-        f.write(salida)
+    fuentes = []
+    for ruta in sys.argv[2:]:
+        with open(ruta, encoding="utf-8") as f:
+            fuentes.append(f.read())
+    with open(sys.argv[1], "w", encoding="utf-8") as f:
+        f.write(construir("\n".join(fuentes)))

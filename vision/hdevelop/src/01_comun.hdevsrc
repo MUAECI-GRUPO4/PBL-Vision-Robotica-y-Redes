@@ -1,0 +1,239 @@
+* =====================================================================
+* 01_comun: hora, registro (log), JSON plano y configuración
+* Todo el estado vive en un diccionario X (handle). Claves de configuración
+* con forma 'seccion.clave'; claves de estado en tiempo de ejecución con 's.'.
+* =====================================================================
+
+procedure ahora_iso (oc: Texto)
+* Hora local ISO-8601 con milisegundos: 2026-11-17T18:48:02.192
+get_system_time (MS, S, Mi, H, D, YD, Mo, A)
+Texto := A$'04d' + '-' + Mo$'02d' + '-' + D$'02d' + 'T' + H$'02d' + ':' + Mi$'02d' + ':' + S$'02d' + '.' + MS$'03d'
+return ()
+end procedure
+
+procedure ahora_id (oc: Texto)
+* Fecha y hora compactas para identificadores: 20261117-184802
+get_system_time (MS, S, Mi, H, D, YD, Mo, A)
+Texto := A$'04d' + Mo$'02d' + D$'02d' + '-' + H$'02d' + Mi$'02d' + S$'02d'
+return ()
+end procedure
+
+procedure json_esc (ic: Valor; oc: Esc)
+* Texto seguro para ir entre comillas en JSON: lo no imprimible pasa a '?', y se escapan \ y "
+tuple_regexp_replace (Valor, ['[^ -~]', 'replace_all'], '?', Limpio)
+tuple_regexp_replace (Limpio, ['(["\\\\])', 'replace_all'], '\\$1', Esc)
+return ()
+end procedure
+
+procedure kv_t (ic: Clave, Valor; oc: Par)
+* Par JSON de texto con coma inicial: ,"clave":"valor"
+json_esc (Valor, Esc)
+Par := ',"' + Clave + '":"' + Esc + '"'
+return ()
+end procedure
+
+procedure kv_n (ic: Clave, Valor, Decimales; oc: Par)
+* Par JSON numérico con coma inicial. Decimales = 0 escribe un entero.
+if (Decimales == 0)
+    Par := ',"' + Clave + '":' + round(Valor)$'d'
+else
+    Par := ',"' + Clave + '":' + Valor$('.' + Decimales + 'f')
+endif
+return ()
+end procedure
+
+procedure json_t (ic: Linea, Clave; oc: Valor, Existe)
+* Lee el valor de texto de una clave de un JSON plano. Existe = 0 si la clave no está.
+Patron := '[{,]\\s*"' + Clave + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"'
+tuple_regexp_test (Linea, Patron, Existe)
+Valor := ''
+if (Existe)
+    tuple_regexp_match (Linea, Patron, Grupos)
+    Valor := Grupos[0]
+    tuple_regexp_replace (Valor, ['\\\\(.)', 'replace_all'], '$1', Valor)
+endif
+return ()
+end procedure
+
+procedure json_n (ic: Linea, Clave; oc: Valor, Existe)
+* Lee el valor numérico de una clave de un JSON plano. Existe = 0 si no está o no es número.
+Patron := '[{,]\\s*"' + Clave + '"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)\\s*[,}]'
+tuple_regexp_test (Linea, Patron, Existe)
+Valor := 0
+if (Existe)
+    tuple_regexp_match (Linea, Patron, Grupos)
+    Valor := number(Grupos[0])
+endif
+return ()
+end procedure
+
+procedure json_b (ic: Linea, Clave; oc: Valor, Existe)
+* Lee un booleano (true/false) de un JSON plano; Valor 1 o 0.
+Patron := '[{,]\\s*"' + Clave + '"\\s*:\\s*(true|false)\\s*[,}]'
+tuple_regexp_test (Linea, Patron, Existe)
+Valor := 0
+if (Existe)
+    tuple_regexp_match (Linea, Patron, Grupos)
+    Valor := (Grupos[0] == 'true')
+endif
+return ()
+end procedure
+
+procedure consola (ic: Texto)
+* Una línea en la salida estándar.
+try
+    open_file ('standard', 'output', FC)
+    fwrite_string (FC, Texto)
+    fnew_line (FC)
+    close_file (FC)
+catch (Ex)
+endtry
+return ()
+end procedure
+
+procedure log_msg (ic: X, Nivel, Pieza, Texto)
+* Registro con hora, nivel e identificador de pieza (R3). Nunca lanza excepción:
+* si falla el disco el registro se pierde, pero la inspección sigue.
+try
+    Niveles := ['DEBUG', 'INFO', 'WARN', 'ERROR']
+    Rellenos := ['DEBUG', 'INFO ', 'WARN ', 'ERROR']
+    tuple_find (Niveles, Nivel, N)
+    if (N < 0)
+        N := 1
+    endif
+    get_dict_tuple (X, 'log.nivel', NivelMin)
+    tuple_find (Niveles, NivelMin, NMin)
+    if (N >= NMin)
+        ahora_iso (Ts)
+        Etiqueta := '-'
+        if (Pieza != '')
+            Etiqueta := Pieza
+        endif
+        Linea := Ts + ' ' + Rellenos[N] + ' [' + Etiqueta + '] ' + Texto
+        get_dict_tuple (X, 's.log_fichero', Ruta)
+        file_exists (Ruta, Existe)
+        if (Existe)
+            open_file (Ruta, 'append', F)
+        else
+            open_file (Ruta, 'output', F)
+        endif
+        fwrite_string (F, Linea)
+        fnew_line (F)
+        close_file (F)
+        get_dict_tuple (X, 'log.consola', Eco)
+        if (Eco)
+            consola (Linea)
+        endif
+    endif
+catch (Ex)
+endtry
+return ()
+end procedure
+
+procedure cfg_aplanar (ic: Dic, X, Prefijo)
+* Copia un diccionario JSON anidado en X con claves 'seccion.clave'.
+get_dict_param (Dic, 'keys', [], Claves)
+for I := 0 to |Claves| - 1 by 1
+    get_dict_tuple (Dic, Claves[I], Valor)
+    tuple_type (Valor, Tipo)
+    if (|Valor| == 1 and Tipo[0] == 16)
+        cfg_aplanar (Valor, X, Prefijo + Claves[I] + '.')
+    else
+        set_dict_tuple (X, Prefijo + Claves[I], Valor)
+    endif
+endfor
+return ()
+end procedure
+
+procedure cfg_validar (ic: X; oc: Error)
+* Comprueba que están todas las claves, con su tipo y rango. Sin valores por omisión en el código (R5).
+* Formato: 'clave tipo [min max]'; tipo s = texto, n = número.
+Spec := ['red.rol s', 'red.host s', 'red.puerto n 1 65535', 'red.t_conexion_s n 0.1 600', 'red.t_resp_s n 0.05 60', 'red.reintentos n 0 20', 'red.backoff_min_s n 0.05 60', 'red.backoff_max_s n 0.05 600', 'red.reconexion_max_s n 0 86400', 'red.hb_periodo_s n 0.1 600', 'red.max_linea n 256 1000000']
+Spec := [Spec, 'tiempos.poll_s n 0.02 10', 'tiempos.edad_max_ms n 10 600000', 'tiempos.t_giro_max_s n 0.5 600', 'tiempos.t_apilar_max_s n 0.5 600', 'tiempos.t_pieza_max_s n 5 86400', 'tiempos.t_ocupado_s n 0.5 120', 'tiempos.tol_angulo_deg n 0 90']
+Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantilla_00 s', 'vision.plantilla_01 s']
+Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20']
+Spec := [Spec, 'imagenes.carpeta s', 'imagenes.ancho_px n 64 4096', 'imagenes.calidad n 1 100', 'imagenes.max n 1 100000']
+Spec := [Spec, 'log.carpeta s', 'log.nivel s', 'log.consola n 0 1', 'ejecucion.max_piezas n 0 1000000', 'ejecucion.visualizar n 0 1', 'ejecucion.pausa_vista_s n 0 60']
+Error := ''
+for I := 0 to |Spec| - 1 by 1
+    tuple_split (Spec[I], ' ', P)
+    Falta := 0
+    try
+        get_dict_tuple (X, P[0], V)
+    catch (Ex)
+        Falta := 1
+    endtry
+    if (Falta)
+        Error := Error + 'falta ' + P[0] + '; '
+    else
+        tuple_type (V, T)
+        if (P[1] == 's')
+            if (|V| != 1 or T[0] != 4)
+                Error := Error + P[0] + ' debe ser texto; '
+            endif
+        elseif (|V| != 1 or (T[0] != 1 and T[0] != 2))
+            Error := Error + P[0] + ' debe ser número; '
+        elseif (V < number(P[2]) or V > number(P[3]))
+            Error := Error + P[0] + ' fuera de rango [' + P[2] + ', ' + P[3] + ']; '
+        endif
+    endif
+endfor
+if (Error == '')
+    get_dict_tuple (X, 'red.rol', Rol)
+    if (Rol != 'cliente' and Rol != 'servidor')
+        Error := Error + 'red.rol debe ser cliente o servidor; '
+    endif
+    get_dict_tuple (X, 'camara.modo', Modo)
+    if (Modo != 'archivo' and Modo != 'gige')
+        Error := Error + 'camara.modo debe ser archivo o gige; '
+    endif
+    get_dict_tuple (X, 'log.nivel', Nivel)
+    tuple_find (['DEBUG', 'INFO', 'WARN', 'ERROR'], Nivel, N)
+    if (N < 0)
+        Error := Error + 'log.nivel debe ser DEBUG, INFO, WARN o ERROR; '
+    endif
+    get_dict_tuple (X, 'vision.escala_min', EMin)
+    get_dict_tuple (X, 'vision.escala_max', EMax)
+    if (EMin >= EMax)
+        Error := Error + 'vision.escala_min debe ser menor que vision.escala_max; '
+    endif
+    get_dict_tuple (X, 'red.backoff_min_s', BMin)
+    get_dict_tuple (X, 'red.backoff_max_s', BMax)
+    if (BMin > BMax)
+        Error := Error + 'red.backoff_min_s no puede superar red.backoff_max_s; '
+    endif
+endif
+return ()
+end procedure
+
+procedure cfg_rutas (ic: X, Base)
+* Las rutas relativas de la configuración cuelgan de la carpeta del proyecto.
+Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'vision.plantilla_00', 'vision.plantilla_01']
+for I := 0 to |Claves| - 1 by 1
+    get_dict_tuple (X, Claves[I], Ruta)
+    tuple_regexp_test (Ruta, '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)
+    if (not EsAbsoluta)
+        set_dict_tuple (X, Claves[I], Base + '/' + Ruta)
+    endif
+endfor
+return ()
+end procedure
+
+procedure cfg_cargar (ic: Ruta, Base; oc: X, Error)
+* Lee el JSON, lo aplana en X, valida y resuelve rutas. Error vacío = todo bien.
+create_dict (X)
+Error := ''
+try
+    read_dict (Ruta, [], [], Dic)
+catch (Ex)
+    Error := 'no se puede leer la configuración ' + Ruta + ' (error ' + Ex[0] + ')'
+endtry
+if (Error == '')
+    cfg_aplanar (Dic, X, '')
+    cfg_validar (X, Error)
+endif
+if (Error == '')
+    cfg_rutas (X, Base)
+endif
+return ()
+end procedure
