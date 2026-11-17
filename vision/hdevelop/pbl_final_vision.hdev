@@ -98,6 +98,9 @@
 <l>set_dict_tuple (X, 's.t_tx', 0.0)</l>
 <l>set_dict_tuple (X, 's.n_descartes', 0)</l>
 <l>set_dict_tuple (X, 's.n_conexiones', 0)</l>
+<l>set_dict_tuple (X, 's.rtt_n', 0)</l>
+<l>set_dict_tuple (X, 's.rtt_suma', 0.0)</l>
+<l>set_dict_tuple (X, 's.rtt_max', 0.0)</l>
 <l>set_dict_tuple (X, 's.ciclo_visto', -1)</l>
 <l>set_dict_tuple (X, 's.n_ids', 0)</l>
 <l>set_dict_tuple (X, 's.n_piezas', 0)</l>
@@ -126,6 +129,13 @@
 <l>get_dict_tuple (X, 's.ms_total', Ms)</l>
 <l>get_dict_tuple (X, 's.n_conexiones', Con)</l>
 <l>get_dict_tuple (X, 's.n_descartes', Desc)</l>
+<l>get_dict_tuple (X, 's.rtt_n', RN)</l>
+<l>get_dict_tuple (X, 's.rtt_suma', RS)</l>
+<l>get_dict_tuple (X, 's.rtt_max', RM)</l>
+<l>RMedio := 0.0</l>
+<l>if (RN &gt; 0)</l>
+<l>    RMedio := RS / RN</l>
+<l>endif</l>
 <l>Medio := 0</l>
 <l>if (N &gt; 0)</l>
 <l>    Medio := Ms / N</l>
@@ -877,6 +887,30 @@
 </parameters>
 </docu>
 </procedure>
+<procedure name="vcp_medir">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Ms" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Acumula la latencia petición/respuesta de HALCON al módulo (R4).</c>
+<l>get_dict_tuple (X, 's.rtt_n', N)</l>
+<l>get_dict_tuple (X, 's.rtt_suma', Suma)</l>
+<l>get_dict_tuple (X, 's.rtt_max', Max)</l>
+<l>set_dict_tuple (X, 's.rtt_n', N + 1)</l>
+<l>set_dict_tuple (X, 's.rtt_suma', Suma + Ms)</l>
+<l>set_dict_tuple (X, 's.rtt_max', max([Max, Ms]))</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_medir">
+<parameters>
+<parameter id="X"/>
+<parameter id="Ms"/>
+</parameters>
+</docu>
+</procedure>
 <procedure name="vcp_peticion">
 <interface>
 <ic>
@@ -928,6 +962,8 @@
 <l>                    Resp := L</l>
 <l>                    Estado := 'ok'</l>
 <l>                    Fin := 1</l>
+<l>                    count_seconds (TFin)</l>
+<l>                    vcp_medir (X, (TFin - T0) * 1000)</l>
 <l>                else</l>
 <l>                    vcp_descarte (X, L)</l>
 <l>                endif</l>

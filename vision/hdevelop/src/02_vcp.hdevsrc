@@ -173,6 +173,17 @@ log_msg (X, 'DEBUG', '', 'descartado: ' + Motivo)
 return ()
 end procedure
 
+procedure vcp_medir (ic: X, Ms)
+* Acumula la latencia petición/respuesta de HALCON al módulo (R4).
+get_dict_tuple (X, 's.rtt_n', N)
+get_dict_tuple (X, 's.rtt_suma', Suma)
+get_dict_tuple (X, 's.rtt_max', Max)
+set_dict_tuple (X, 's.rtt_n', N + 1)
+set_dict_tuple (X, 's.rtt_suma', Suma + Ms)
+set_dict_tuple (X, 's.rtt_max', max([Max, Ms]))
+return ()
+end procedure
+
 procedure vcp_peticion (ic: X, Tipo, Extra, Pieza, SeqFijo; oc: Resp, Seq, Estado)
 * Envía una petición y espera la respuesta con re == seq. Si no llega en red.t_resp_s la
 * retransmite con el MISMO seq (el módulo es idempotente) hasta red.reintentos veces.
@@ -209,6 +220,8 @@ while (not Fin and Intento <= Reint)
                     Resp := L
                     Estado := 'ok'
                     Fin := 1
+                    count_seconds (TFin)
+                    vcp_medir (X, (TFin - T0) * 1000)
                 else
                     vcp_descarte (X, L)
                 endif

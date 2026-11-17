@@ -97,6 +97,9 @@ set_dict_tuple (X, 's.seq', 0)
 set_dict_tuple (X, 's.t_tx', 0.0)
 set_dict_tuple (X, 's.n_descartes', 0)
 set_dict_tuple (X, 's.n_conexiones', 0)
+set_dict_tuple (X, 's.rtt_n', 0)
+set_dict_tuple (X, 's.rtt_suma', 0.0)
+set_dict_tuple (X, 's.rtt_max', 0.0)
 set_dict_tuple (X, 's.ciclo_visto', -1)
 set_dict_tuple (X, 's.n_ids', 0)
 set_dict_tuple (X, 's.n_piezas', 0)
@@ -114,6 +117,13 @@ get_dict_tuple (X, 's.n_piezas', N)
 get_dict_tuple (X, 's.ms_total', Ms)
 get_dict_tuple (X, 's.n_conexiones', Con)
 get_dict_tuple (X, 's.n_descartes', Desc)
+get_dict_tuple (X, 's.rtt_n', RN)
+get_dict_tuple (X, 's.rtt_suma', RS)
+get_dict_tuple (X, 's.rtt_max', RM)
+RMedio := 0.0
+if (RN > 0)
+    RMedio := RS / RN
+endif
 Medio := 0
 if (N > 0)
     Medio := Ms / N
