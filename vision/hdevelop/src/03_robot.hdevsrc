@@ -1,0 +1,137 @@
+* =====================================================================
+* 03_robot: estado y órdenes del robot a través del módulo (mensajes cmd / get_estado)
+* HALCON nunca ve variables KRL: solo fase, ciclo, seq_hecho y angulo (ver protocolo, sección 4).
+* =====================================================================
+
+procedure robot_estado (ic: X; oc: Fase, Ciclo, SeqHecho, Angulo, Estado)
+* Pregunta el estado del robot. Estado: 'ok' | 'enlace'.
+* Un dato más viejo que tiempos.edad_max_ms, incompleto o con una fase desconocida se presenta
+* como DESCONOCIDO: un dato viejo nunca parece actual.
+vcp_peticion (X, 'get_estado', '', '', -1, Resp, Seq, Estado)
+Fase := 'DESCONOCIDO'
+Ciclo := -1
+SeqHecho := -1
+Angulo := 0
+if (Estado == 'ok')
+    json_t (Resp, 't', Tipo, E0)
+    json_t (Resp, 'fase', F, E1)
+    json_n (Resp, 'ciclo', C, E2)
+    json_n (Resp, 'seq_hecho', S, E3)
+    json_n (Resp, 'angulo', A, E4)
+    json_n (Resp, 'edad_ms', Edad, E5)
+    get_dict_tuple (X, 'tiempos.edad_max_ms', EdadMax)
+    tuple_find (['LIBRE', 'EN_POSICION', 'MOVIENDO', 'APILANDO', 'ERROR', 'DESCONOCIDO'], F, Idx)
+    if (E0 and Tipo == 'estado' and E1 and E2 and E3 and E4 and E5 and Idx[0] >= 0)
+        Ciclo := C
+        SeqHecho := S
+        Angulo := A
+        if (Edad <= EdadMax)
+            Fase := F
+        else
+            log_msg (X, 'WARN', '', 'dato del robot con ' + Edad$'.0f' + ' ms de antigüedad: lo trato como desconocido')
+        endif
+    else
+        log_msg (X, 'WARN', '', 'estado del robot ilegible: ' + Resp)
+    endif
+endif
+return ()
+end procedure
+
+procedure robot_orden (ic: X, Cmd, Pieza, Grados, Clase, ClaseTxt, SeqFijo; oc: Seq, Resultado)
+* Envía una orden (ROTAR o APILAR) y espera su ack. SeqFijo >= 0 reenvía una orden ya enviada.
+* Resultado: 'ack' | 'nak:<motivo>' | 'enlace' | 'ilegible'
+kv_t ('cmd', Cmd, P1)
+if (Cmd == 'ROTAR')
+    kv_n ('grados', Grados, 1, P2)
+    Extra := P1 + P2
+else
+    kv_n ('clase', Clase, 0, P2)
+    kv_t ('clase_txt', ClaseTxt, P3)
+    Extra := P1 + P2 + P3
+endif
+vcp_peticion (X, 'cmd', Extra, Pieza, SeqFijo, Resp, Seq, Estado)
+if (Estado != 'ok')
+    Resultado := 'enlace'
+else
+    json_t (Resp, 't', Tipo, E0)
+    if (Tipo == 'ack')
+        Resultado := 'ack'
+    elseif (Tipo == 'nak')
+        json_t (Resp, 'motivo', Motivo, E1)
+        Resultado := 'nak:' + Motivo
+    else
+        Resultado := 'ilegible'
+    endif
+endif
+return ()
+end procedure
+
+procedure robot_esperar_fin (ic: X, Seq, Cmd, TMax; oc: Resultado, Angulo)
+* Sondea el robot hasta que termine la orden Seq (el sondeo hace de latido).
+* ROTAR terminada: fase EN_POSICION y seq_hecho == Seq. APILAR terminada: seq_hecho == Seq.
+* Resultado: 'hecho' | 'timeout' | 'enlace' | 'error_robot'
+get_dict_tuple (X, 'tiempos.poll_s', Poll)
+count_seconds (T0)
+Resultado := 'timeout'
+Angulo := 0
+Fin := 0
+while (not Fin)
+    robot_estado (X, Fase, Ciclo, SeqHecho, A, Estado)
+    Angulo := A
+    if (Estado != 'ok')
+        Resultado := 'enlace'
+        Fin := 1
+    elseif (Fase == 'ERROR')
+        Resultado := 'error_robot'
+        Fin := 1
+    elseif (SeqHecho == Seq and (Cmd == 'APILAR' or Fase == 'EN_POSICION'))
+        Resultado := 'hecho'
+        Fin := 1
+    else
+        count_seconds (T1)
+        if (T1 - T0 >= TMax)
+            Fin := 1
+        else
+            wait_seconds (Poll)
+        endif
+    endif
+endwhile
+return ()
+end procedure
+
+procedure robot_esperar_pieza (ic: X; oc: Resultado, Ciclo)
+* Espera una pieza nueva: fase EN_POSICION con un ciclo distinto del último procesado.
+* No hace nada más que sondear. Resultado: 'pieza' | 'enlace' | 'fin' (ejecucion.max_piezas alcanzado).
+get_dict_tuple (X, 'tiempos.poll_s', Poll)
+get_dict_tuple (X, 'ejecucion.max_piezas', Max)
+count_seconds (TAviso)
+Resultado := 'enlace'
+Ciclo := -1
+Fin := 0
+while (not Fin)
+    get_dict_tuple (X, 's.n_piezas', NPiezas)
+    get_dict_tuple (X, 's.ciclo_visto', Visto)
+    if (Max > 0 and NPiezas >= Max)
+        Resultado := 'fin'
+        Fin := 1
+    else
+        robot_estado (X, Fase, C, SeqHecho, Angulo, Estado)
+        if (Estado != 'ok')
+            Resultado := 'enlace'
+            Fin := 1
+        elseif (Fase == 'EN_POSICION' and C != Visto)
+            Resultado := 'pieza'
+            Ciclo := C
+            Fin := 1
+        else
+            count_seconds (T1)
+            if (T1 - TAviso >= 30)
+                log_msg (X, 'INFO', '', 'esperando pieza (robot: ' + Fase + ')')
+                TAviso := T1
+            endif
+            wait_seconds (Poll)
+        endif
+    endif
+endwhile
+return ()
+end procedure

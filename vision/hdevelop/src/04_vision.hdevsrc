@@ -1,0 +1,340 @@
+* =====================================================================
+* 04_vision: cámara, sellos «00» y «01» (modelos de forma) y número de serie (Deep OCR)
+* Cada vista se analiza sin conocer la orientación de la pieza: los modelos buscan en 0-360 grados
+* y el OCR estima la orientación del texto por sí mismo.
+* =====================================================================
+
+procedure cam_abrir (ic: X; oc: Ok)
+* Modo 'archivo': lee el fotograma de camara.fichero (simulador). Modo 'gige': cámara GigE Vision.
+get_dict_tuple (X, 'camara.modo', Modo)
+Ok := 1
+if (Modo == 'gige')
+    get_dict_tuple (X, 'camara.dispositivo', Dispositivo)
+    get_dict_tuple (X, 'camara.t_captura_s', TCaptura)
+    try
+        open_framegrabber ('GigEVision2', 0, 0, 0, 0, 0, 0, 'progressive', -1, 'default', -1, 'false', 'default', Dispositivo, 0, -1, FG)
+        set_framegrabber_param (FG, 'grab_timeout', round(TCaptura * 1000))
+        set_dict_tuple (X, 's.fg', FG)
+    catch (Ex)
+        Ok := 0
+        log_msg (X, 'ERROR', '', 'no se pudo abrir la cámara GigE (error ' + Ex[0] + ')')
+    endtry
+endif
+return ()
+end procedure
+
+procedure cam_capturar (oo: Imagen; ic: X; oc: Ok)
+* Una imagen en gris. Reintenta camara.reintentos veces; Ok = 0 si no hay imagen válida.
+get_dict_tuple (X, 'camara.modo', Modo)
+get_dict_tuple (X, 'camara.reintentos', Reint)
+gen_empty_obj (Imagen)
+Ok := 0
+Intento := 0
+while (not Ok and Intento < Reint)
+    try
+        if (Modo == 'archivo')
+            get_dict_tuple (X, 'camara.fichero', Ruta)
+            read_image (Imagen, Ruta)
+        else
+            get_dict_tuple (X, 's.fg', FG)
+            grab_image (Imagen, FG)
+        endif
+        count_channels (Imagen, Canales)
+        if (Canales == 3)
+            rgb1_to_gray (Imagen, Imagen)
+        endif
+        get_image_size (Imagen, Ancho, Alto)
+        Ok := (Ancho > 0 and Alto > 0)
+    catch (Ex)
+        log_msg (X, 'WARN', '', 'captura fallida (error ' + Ex[0] + '), intento ' + (Intento + 1) + ' de ' + Reint)
+        wait_seconds (0.1)
+    endtry
+    Intento := Intento + 1
+endwhile
+return ()
+end procedure
+
+procedure cam_cerrar (ic: X)
+get_dict_tuple (X, 'camara.modo', Modo)
+if (Modo == 'gige')
+    try
+        get_dict_tuple (X, 's.fg', FG)
+        close_framegrabber (FG)
+    catch (Ex)
+    endtry
+endif
+return ()
+end procedure
+
+procedure modelos_cargar (ic: X; oc: M)
+* Modelos de forma de «00» y «01» creados desde sus plantillas, y modelo Deep OCR en CPU.
+* Si falta una plantilla o el OCR no arranca, lanza excepción: sin modelos no se puede inspeccionar.
+create_dict (M)
+get_dict_tuple (X, 'vision.escala_min', EscMin)
+get_dict_tuple (X, 'vision.escala_max', EscMax)
+Claves := ['m00', 'm01']
+Plantillas := ['vision.plantilla_00', 'vision.plantilla_01']
+for I := 0 to 1 by 1
+    get_dict_tuple (X, Plantillas[I], Ruta)
+    read_image (Plantilla, Ruta)
+    create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)
+    set_dict_tuple (M, Claves[I], Modelo)
+endfor
+query_available_dl_devices (['runtime'], ['cpu'], Dispositivos)
+create_deep_ocr ('mode', 'auto', Ocr)
+set_deep_ocr_param (Ocr, 'device', Dispositivos[0])
+set_dict_tuple (M, 'ocr', Ocr)
+* La primera inferencia tarda: se hace ahora y no con la primera pieza.
+gen_image_const (Vacia, 'byte', 256, 256)
+apply_deep_ocr (Vacia, Ocr, 'auto', Resultado)
+return ()
+end procedure
+
+procedure buscar_sello (io: Imagen; ic: X, Modelo; oc: Fila, Col, Ang, Esc, Score)
+* Mejor coincidencia del modelo en cualquier posición, giro y escala. Score 0 si no hay ninguna.
+get_dict_tuple (X, 'vision.escala_min', EscMin)
+get_dict_tuple (X, 'vision.escala_max', EscMax)
+find_scaled_shape_model (Imagen, Modelo, 0, rad(360), EscMin, EscMax, 0.3, 1, 0.5, 'least_squares', 0, 0.8, Fila, Col, Ang, Esc, Score)
+if (|Score| == 0)
+    Fila := -1
+    Col := -1
+    Ang := 0
+    Esc := 1
+    Score := 0
+endif
+return ()
+end procedure
+
+procedure contorno_sello (oo: Contorno; ic: Modelo, Fila, Col, Ang, Esc)
+* Contorno del modelo colocado donde se encontró (para dibujarlo).
+get_shape_model_contours (Base, Modelo, 1)
+hom_mat2d_identity (H0)
+hom_mat2d_scale (H0, Esc, Esc, 0, 0, H1)
+hom_mat2d_rotate (H1, Ang, 0, 0, H2)
+hom_mat2d_translate (H2, Fila, Col, H3)
+affine_trans_contour_xld (Base, Contorno, H3)
+return ()
+end procedure
+
+procedure normalizar_serie (ic: Texto; oc: Norm)
+* Deja solo letras y cifras y corrige las confusiones típicas del OCR sobre piezas fundidas:
+* O, Q, D, C -> 0; B -> 8; I, L -> 1; S -> 5; Z -> 2; G -> 6.
+tuple_regexp_replace (Texto, ['[^A-Za-z0-9]', 'replace_all'], '', S1)
+tuple_regexp_replace (S1, ['[OQDC]', 'replace_all', 'ignore_case'], '0', S2)
+tuple_regexp_replace (S2, ['B', 'replace_all', 'ignore_case'], '8', S3)
+tuple_regexp_replace (S3, ['[IL]', 'replace_all', 'ignore_case'], '1', S4)
+tuple_regexp_replace (S4, ['S', 'replace_all', 'ignore_case'], '5', S5)
+tuple_regexp_replace (S5, ['Z', 'replace_all', 'ignore_case'], '2', S6)
+tuple_regexp_replace (S6, ['G', 'replace_all', 'ignore_case'], '6', Norm)
+return ()
+end procedure
+
+procedure puntuar_serie (ic: Norm, Esperada; oc: Coinc)
+* Caracteres que coinciden con el número esperado en el mejor alineamiento (0 a len(Esperada)).
+* Una lectura parcial (el número cortado por el borde de la vista) puntúa por lo que se ve.
+Coinc := 0
+LN := strlen(Norm)
+LE := strlen(Esperada)
+for Desfase := -(LE - 1) to LN - 1 by 1
+    N := 0
+    for J := 0 to LE - 1 by 1
+        K := Desfase + J
+        if (K >= 0 and K < LN)
+            if (Norm{K:K} == Esperada{J:J})
+                N := N + 1
+            endif
+        endif
+    endfor
+    Coinc := max([Coinc, N])
+endfor
+return ()
+end procedure
+
+procedure confianza_palabra (ic: Candidatos, K; oc: Conf)
+* Confianza de una palabra del Deep OCR = la del carácter menos seguro.
+get_dict_tuple (Candidatos, K, Caracteres)
+Conf := 1.0
+for J := 0 to |Caracteres| - 1 by 1
+    get_dict_tuple (Caracteres[J], 'confidence', Cf)
+    Conf := min([Conf, Cf[0]])
+endfor
+return ()
+end procedure
+
+procedure ocr_serie (io: Imagen; oo: CajaSerie; ic: X, M; oc: Texto, Coinc, Conf, Roi)
+* Lee todo el texto de la vista y se queda con la palabra más parecida al número de serie.
+* Texto '' y Coinc 0 si no hay nada parecido. Roi = [r1, c1, r2, c2] de esa palabra, o -1.
+get_dict_tuple (M, 'ocr', Ocr)
+get_dict_tuple (X, 'vision.serie_esperada', Esperada)
+Texto := ''
+Coinc := 0
+Conf := 0.0
+Roi := [-1, -1, -1, -1]
+gen_empty_obj (CajaSerie)
+Mejor := -1
+try
+    apply_deep_ocr (Imagen, Ocr, 'auto', Resultado)
+    get_dict_tuple (Resultado, 'words', Palabras)
+    get_dict_tuple (Palabras, 'word', Textos)
+    if (|Textos| > 0)
+        get_dict_tuple (Palabras, 'row', Filas)
+        get_dict_tuple (Palabras, 'col', Cols)
+        get_dict_tuple (Palabras, 'phi', Fis)
+        get_dict_tuple (Palabras, 'length1', L1)
+        get_dict_tuple (Palabras, 'length2', L2)
+        get_dict_tuple (Palabras, 'char_candidates', Candidatos)
+        for K := 0 to |Textos| - 1 by 1
+            normalizar_serie (Textos[K], Norm)
+            puntuar_serie (Norm, Esperada, N)
+            confianza_palabra (Candidatos[0], K, C)
+            if (N > Coinc or (N == Coinc and N > 0 and C > Conf))
+                Coinc := N
+                Conf := C
+                Texto := Textos[K]
+                Mejor := K
+            endif
+        endfor
+        if (Mejor >= 0)
+            gen_rectangle2_contour_xld (CajaSerie, Filas[Mejor], Cols[Mejor], Fis[Mejor], L1[Mejor], L2[Mejor])
+            smallest_rectangle1_xld (CajaSerie, R1, C1, R2, C2)
+            Roi := [round(R1), round(C1), round(R2), round(C2)]
+        endif
+    endif
+catch (Ex)
+    log_msg (X, 'WARN', '', 'el OCR falló en esta vista (error ' + Ex[0] + ')')
+endtry
+return ()
+end procedure
+
+procedure analizar_vista (io: Imagen; oo: ContSellos, CajaSerie; ic: X, M; oc: R)
+* Analiza una vista. R es un diccionario con: f00, f01 (puntuación de cada sello, 0 si no está),
+* serie, coinc, conf, roi, ancho, alto y ms (duración).
+count_seconds (T0)
+get_dict_tuple (X, 'vision.score_sello_min', Umbral)
+get_dict_tuple (X, 'vision.dist_sellos_min_px', DistMin)
+get_dict_tuple (M, 'm00', M00)
+get_dict_tuple (M, 'm01', M01)
+buscar_sello (Imagen, X, M00, F0, C0, A0, E0, S0)
+buscar_sello (Imagen, X, M01, F1, C1, A1, E1, S1)
+* Los dos modelos se parecen: si coinciden en el mismo sitio, es el sello de mayor puntuación.
+if (S0 > 0 and S1 > 0)
+    Dist := sqrt((F0 - F1) * (F0 - F1) + (C0 - C1) * (C0 - C1))
+    if (Dist < DistMin)
+        if (S0 >= S1)
+            S1 := 0
+        else
+            S0 := 0
+        endif
+    endif
+endif
+gen_empty_obj (ContSellos)
+if (S0 >= Umbral)
+    contorno_sello (Cont0, M00, F0, C0, A0, E0)
+    concat_obj (ContSellos, Cont0, ContSellos)
+endif
+if (S1 >= Umbral)
+    contorno_sello (Cont1, M01, F1, C1, A1, E1)
+    concat_obj (ContSellos, Cont1, ContSellos)
+endif
+ocr_serie (Imagen, CajaSerie, X, M, Texto, Coinc, Conf, Roi)
+get_image_size (Imagen, Ancho, Alto)
+count_seconds (T1)
+create_dict (R)
+set_dict_tuple (R, 'f00', S0)
+set_dict_tuple (R, 'f01', S1)
+set_dict_tuple (R, 'serie', Texto)
+set_dict_tuple (R, 'coinc', Coinc)
+set_dict_tuple (R, 'conf', Conf)
+set_dict_tuple (R, 'roi', Roi)
+set_dict_tuple (R, 'ancho', Ancho)
+set_dict_tuple (R, 'alto', Alto)
+set_dict_tuple (R, 'ms', round((T1 - T0) * 1000))
+return ()
+end procedure
+
+procedure imagen_guardar (io: Imagen, ContSellos, CajaSerie; ic: X, Pieza, Paso; oc: Ruta)
+* JPEG anotado (sellos en verde, número en amarillo) en miniatura. Ruta '' si falla: la imagen
+* es informativa y nunca debe parar la inspección.
+Ruta := ''
+try
+    get_dict_tuple (X, 'imagenes.carpeta', Carpeta)
+    get_dict_tuple (X, 'imagenes.ancho_px', AnchoPx)
+    get_dict_tuple (X, 'imagenes.calidad', Calidad)
+    get_image_size (Imagen, Ancho, Alto)
+    Factor := min([1.0, AnchoPx / Ancho])
+    compose3 (Imagen, Imagen, Imagen, Color)
+    zoom_image_factor (Color, Pequena, Factor, Factor, 'bilinear')
+    hom_mat2d_identity (H0)
+    hom_mat2d_scale (H0, Factor, Factor, 0, 0, H)
+    count_obj (ContSellos, NSellos)
+    if (NSellos > 0)
+        affine_trans_contour_xld (ContSellos, ContP, H)
+        paint_xld (ContP, Pequena, Pequena, [0, 255, 0])
+    endif
+    count_obj (CajaSerie, NCaja)
+    if (NCaja > 0)
+        affine_trans_contour_xld (CajaSerie, CajaP, H)
+        paint_xld (CajaP, Pequena, Pequena, [255, 220, 0])
+    endif
+    file_exists (Carpeta, Existe)
+    if (not Existe)
+        make_dir (Carpeta)
+    endif
+    Fichero := Carpeta + '/' + Pieza + '_' + Paso$'02d' + '.jpg'
+    write_image (Pequena, 'jpeg ' + round(Calidad)$'d', 0, Fichero)
+    Ruta := Fichero
+catch (Ex)
+    log_msg (X, 'WARN', Pieza, 'no se pudo guardar la imagen anotada (error ' + Ex[0] + ')')
+endtry
+return ()
+end procedure
+
+procedure imagenes_limpiar (ic: X)
+* Conserva solo las últimas imagenes.max imágenes anotadas (los nombres empiezan por la fecha).
+try
+    get_dict_tuple (X, 'imagenes.carpeta', Carpeta)
+    get_dict_tuple (X, 'imagenes.max', Max)
+    list_files (Carpeta, 'files', Ficheros)
+    tuple_regexp_select (Ficheros, '\\.jpg$', Jpg)
+    if (|Jpg| > Max)
+        tuple_sort (Jpg, Orden)
+        for I := 0 to |Orden| - Max - 1 by 1
+            delete_file (Orden[I])
+        endfor
+    endif
+catch (Ex)
+endtry
+return ()
+end procedure
+
+procedure ui_mostrar (io: Imagen, ContSellos, CajaSerie; ic: X, Lineas)
+* Ventana de HDevelop con la vista, los sellos hallados y el estado. Un fallo al dibujar no para nada.
+get_dict_tuple (X, 'ejecucion.visualizar', Visualizar)
+if (Visualizar)
+    try
+        get_image_size (Imagen, Ancho, Alto)
+        get_dict_tuple (X, 's.ventana', Ventana)
+        if (Ventana < 0)
+            dev_open_window (0, 0, 900, 900 * Alto / Ancho, 'black', Ventana)
+            set_display_font (Ventana, 14, 'mono', 'true', 'false')
+            set_dict_tuple (X, 's.ventana', Ventana)
+        endif
+        dev_set_window (Ventana)
+        dev_set_part (0, 0, Alto - 1, Ancho - 1)
+        dev_display (Imagen)
+        dev_set_line_width (3)
+        dev_set_color ('green')
+        dev_display (ContSellos)
+        dev_set_color ('yellow')
+        dev_display (CajaSerie)
+        dev_disp_text (Lineas, 'window', 'top', 'left', 'white', 'box', 'true')
+        get_dict_tuple (X, 'ejecucion.pausa_vista_s', Pausa)
+        if (Pausa > 0)
+            wait_seconds (Pausa)
+        endif
+    catch (Ex)
+        log_msg (X, 'WARN', '', 'no se pudo dibujar la ventana (error ' + Ex[0] + ')')
+    endtry
+endif
+return ()
+end procedure

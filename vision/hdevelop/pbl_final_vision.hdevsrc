@@ -1,0 +1,130 @@
+* =====================================================================
+* PROYECTO FINAL PBL - Inspección de la polea VW 038105243 con robot KUKA
+*
+* HALCON actúa como CLIENTE del robot (a través del módulo de comunicaciones de Redes, interfaz I2,
+* protocolo VCP/1 en docs/PROTOCOLO_VCP.md). Bucle: esperar pieza en posición -> analizar vista
+* (sellos «00» y «01» por modelo de forma, número de serie por Deep OCR) -> si falta algo, pedir
+* girar la pieza -> repetir hasta tenerlo todo o completar 360 grados -> clasificar -> pedir apilar.
+*
+* Todos los parámetros están en config/vision.json (nada de IP, puertos, tiempos ni umbrales aquí).
+* La carpeta del proyecto se toma de VISION_DIR o, si no existe, de la ruta fija de abajo.
+* Los procedimientos locales vienen de hdevelop/src/*.hdevsrc (generado con tools/construir.sh).
+* =====================================================================
+
+procedure main()
+dev_update_off ()
+Carpeta := '/home/godzilin/claude/pbl_vision_final'
+tuple_environment (['VISION_DIR', 'VISION_CONFIG'], Entorno)
+if (Entorno[0] != '')
+    Carpeta := Entorno[0]
+endif
+Ruta := Carpeta + '/config/vision.json'
+if (Entorno[1] != '')
+    Ruta := Entorno[1]
+endif
+cfg_cargar (Ruta, Carpeta, X, Error)
+if (Error != '')
+    consola ('CONFIGURACION NO VALIDA: ' + Error)
+    return ()
+endif
+estado_iniciar (X)
+log_msg (X, 'INFO', '', 'arranque: configuración ' + Ruta)
+try
+    modelos_cargar (X, M)
+catch (Ex)
+    dev_get_exception_data (Ex, 'error_message', Mensaje)
+    log_msg (X, 'ERROR', '', 'no se pudieron cargar los modelos (error ' + Ex[0] + '): ' + Mensaje)
+    return ()
+endtry
+cam_abrir (X, CamOk)
+if (not CamOk)
+    return ()
+endif
+Fin := 0
+Fallos := 0
+while (not Fin)
+    try
+        get_dict_tuple (X, 's.conectado', Conectado)
+        if (not Conectado)
+            vcp_conectar (X, Ok)
+            if (not Ok)
+                Fin := 1
+            endif
+        endif
+        if (not Fin)
+            robot_esperar_pieza (X, Resultado, Ciclo)
+            if (Resultado == 'pieza')
+                pieza_ciclo (X, M, Ciclo)
+            elseif (Resultado == 'fin')
+                Fin := 1
+            endif
+            Fallos := 0
+        endif
+    catch (Ex)
+        dev_get_exception_data (Ex, 'error_message', Mensaje)
+        Fallos := Fallos + 1
+        log_msg (X, 'ERROR', '', 'excepción en el ciclo (error ' + Ex[0] + '): ' + Mensaje + ' [' + Fallos + ' seguidas]')
+        if (Fallos >= 5)
+            log_msg (X, 'ERROR', '', 'demasiados fallos seguidos: paro')
+            Fin := 1
+        else
+            wait_seconds (1)
+        endif
+    endtry
+endwhile
+resumen_final (X)
+vcp_apagar (X)
+cam_cerrar (X)
+return ()
+end procedure
+
+procedure estado_iniciar (ic: X)
+* Estado de ejecución (claves 's.') y carpetas de registro e imágenes.
+ahora_id (Fecha)
+get_dict_tuple (X, 'log.carpeta', CarpetaLog)
+file_exists (CarpetaLog, Existe)
+if (not Existe)
+    make_dir (CarpetaLog)
+endif
+set_dict_tuple (X, 's.log_fichero', CarpetaLog + '/vision_' + Fecha{0:7} + '.log')
+set_dict_tuple (X, 's.sesion', Fecha)
+set_dict_tuple (X, 's.sock', -1)
+set_dict_tuple (X, 's.acept', -1)
+set_dict_tuple (X, 's.acept_abierto', 0)
+set_dict_tuple (X, 's.conectado', 0)
+set_dict_tuple (X, 's.buf', '')
+set_dict_tuple (X, 's.seq', 0)
+set_dict_tuple (X, 's.t_tx', 0.0)
+set_dict_tuple (X, 's.n_descartes', 0)
+set_dict_tuple (X, 's.n_conexiones', 0)
+set_dict_tuple (X, 's.ciclo_visto', -1)
+set_dict_tuple (X, 's.n_ids', 0)
+set_dict_tuple (X, 's.n_piezas', 0)
+set_dict_tuple (X, 's.ms_total', 0)
+set_dict_tuple (X, 's.ventana', -1)
+for Clase := 0 to 9 by 1
+    set_dict_tuple (X, 's.n_clase_' + Clase, 0)
+endfor
+return ()
+end procedure
+
+procedure resumen_final (ic: X)
+* Contadores de la sesión (apartado «Contadores» del panel de supervisión).
+get_dict_tuple (X, 's.n_piezas', N)
+get_dict_tuple (X, 's.ms_total', Ms)
+get_dict_tuple (X, 's.n_conexiones', Con)
+get_dict_tuple (X, 's.n_descartes', Desc)
+Medio := 0
+if (N > 0)
+    Medio := Ms / N
+endif
+Texto := ''
+Nombres := ['OK', 'FALTA_00', 'FALTA_01', 'SERIE_AUSENTE', 'SERIE_INCORRECTA']
+for Clase := 0 to 4 by 1
+    get_dict_tuple (X, 's.n_clase_' + Clase, NC)
+    Texto := Texto + Nombres[Clase] + '=' + NC + ' '
+endfor
+get_dict_tuple (X, 's.n_clase_9', N9)
+log_msg (X, 'INFO', '', 'resumen: ' + N + ' piezas, ' + Texto + 'INDETERMINADA=' + N9 + ', ciclo medio ' + Medio$'.0f' + ' ms, ' + Con + ' conexiones, ' + Desc + ' mensajes descartados')
+return ()
+end procedure

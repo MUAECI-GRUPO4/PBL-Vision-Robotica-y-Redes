@@ -1,0 +1,399 @@
+* =====================================================================
+* 05_pieza: ciclo completo de una pieza (máquina de estados inspeccionar -> rotar -> apilar)
+* P es el diccionario de la pieza: id, ciclo, paso, vistas, giro_total, mejor puntuación de «00» y
+* «01» y mejor lectura del número de serie entre todas las vistas, seq_pend (orden enviada y aún no
+* terminada, -1 si ninguna), angulo, reint_vista, recuperaciones.
+* =====================================================================
+
+procedure pieza_crear (ic: X, Ciclo; oc: P)
+get_dict_tuple (X, 's.n_ids', N)
+set_dict_tuple (X, 's.n_ids', N + 1)
+ahora_id (Fecha)
+ahora_iso (Ts)
+count_seconds (T)
+create_dict (P)
+set_dict_tuple (P, 'id', Fecha + '-' + (N + 1)$'03d')
+set_dict_tuple (P, 'ciclo', Ciclo)
+set_dict_tuple (P, 'ts_ini', Ts)
+set_dict_tuple (P, 't_ini', T)
+set_dict_tuple (P, 'paso', 0)
+set_dict_tuple (P, 'vistas', 0)
+set_dict_tuple (P, 'giro_total', 0.0)
+set_dict_tuple (P, 'f00', 0.0)
+set_dict_tuple (P, 'f01', 0.0)
+set_dict_tuple (P, 'serie', '')
+set_dict_tuple (P, 'coinc', 0)
+set_dict_tuple (P, 'conf', 0.0)
+set_dict_tuple (P, 'roi', [-1, -1, -1, -1])
+set_dict_tuple (P, 'seq_pend', -1)
+set_dict_tuple (P, 'angulo', 0.0)
+set_dict_tuple (P, 'reint_vista', 0)
+set_dict_tuple (P, 'recuperaciones', 0)
+return ()
+end procedure
+
+procedure pieza_incorporar (ic: P, R)
+* Se queda con la mejor lectura de cada elemento entre todas las vistas de la pieza.
+get_dict_tuple (R, 'f00', A)
+get_dict_tuple (P, 'f00', B)
+if (A > B)
+    set_dict_tuple (P, 'f00', A)
+endif
+get_dict_tuple (R, 'f01', A)
+get_dict_tuple (P, 'f01', B)
+if (A > B)
+    set_dict_tuple (P, 'f01', A)
+endif
+get_dict_tuple (R, 'coinc', Cn)
+get_dict_tuple (R, 'conf', Cf)
+get_dict_tuple (P, 'coinc', Pn)
+get_dict_tuple (P, 'conf', Pc)
+if (Cn > Pn or (Cn == Pn and Cn > 0 and Cf > Pc))
+    get_dict_tuple (R, 'serie', Serie)
+    get_dict_tuple (R, 'roi', Roi)
+    set_dict_tuple (P, 'serie', Serie)
+    set_dict_tuple (P, 'coinc', Cn)
+    set_dict_tuple (P, 'conf', Cf)
+    set_dict_tuple (P, 'roi', Roi)
+endif
+get_dict_tuple (P, 'vistas', V)
+set_dict_tuple (P, 'vistas', V + 1)
+return ()
+end procedure
+
+procedure pieza_clase (ic: X, P; oc: Clase, ClaseTxt, Faltan, Completa)
+* Clasifica con lo visto hasta ahora. Si faltan varios elementos manda el primero en el orden
+* 00, 01, serie. El número de serie es correcto si coinciden todas sus cifras con la confianza mínima;
+* incorrecto si hay un número pero no coincide (o la lectura es poco fiable, R2); ausente si no hay
+* nada parecido.
+get_dict_tuple (X, 'vision.score_sello_min', Umbral)
+get_dict_tuple (X, 'vision.serie_esperada', Esperada)
+get_dict_tuple (X, 'vision.serie_coinc_min', CoincMin)
+get_dict_tuple (X, 'vision.conf_min', ConfMin)
+get_dict_tuple (P, 'f00', F00)
+get_dict_tuple (P, 'f01', F01)
+get_dict_tuple (P, 'coinc', Coinc)
+get_dict_tuple (P, 'conf', Conf)
+Ok00 := (F00 >= Umbral)
+Ok01 := (F01 >= Umbral)
+SerieOk := (Coinc >= strlen(Esperada) and Conf >= ConfMin)
+Lista := []
+if (not Ok00)
+    Lista := [Lista, '00']
+endif
+if (not Ok01)
+    Lista := [Lista, '01']
+endif
+if (not SerieOk)
+    Lista := [Lista, 'serie']
+endif
+Completa := (|Lista| == 0)
+tuple_join (Lista, ' ', Faltan)
+if (not Ok00)
+    Clase := 1
+    ClaseTxt := 'FALTA_00'
+elseif (not Ok01)
+    Clase := 2
+    ClaseTxt := 'FALTA_01'
+elseif (Coinc < CoincMin)
+    Clase := 3
+    ClaseTxt := 'SERIE_AUSENTE'
+elseif (not SerieOk)
+    Clase := 4
+    ClaseTxt := 'SERIE_INCORRECTA'
+else
+    Clase := 0
+    ClaseTxt := 'OK'
+endif
+return ()
+end procedure
+
+procedure vista_inspeccionar (ic: X, M, P; oc: Fallo)
+* Una vista: comprueba que el robot está quieto con dato fresco, captura, vuelve a comprobar que no
+* se movió durante la captura (no se analiza una pieza en movimiento), analiza y lo cuenta.
+* Fallo: '' | 'enlace' | 'pieza_cambiada' | 'robot_no_listo' | 'camara' | 'se_movio'
+Fallo := ''
+get_dict_tuple (P, 'id', Id)
+get_dict_tuple (P, 'ciclo', Ciclo)
+get_dict_tuple (P, 'paso', Paso)
+robot_estado (X, F1, C1, SH1, A1, Est1)
+if (Est1 != 'ok')
+    Fallo := 'enlace'
+elseif (C1 != Ciclo)
+    Fallo := 'pieza_cambiada'
+elseif (F1 != 'EN_POSICION')
+    Fallo := 'robot_no_listo'
+endif
+if (Fallo == '')
+    cam_capturar (Imagen, X, OkCam)
+    if (not OkCam)
+        Fallo := 'camara'
+    endif
+endif
+if (Fallo == '')
+    robot_estado (X, F2, C2, SH2, A2, Est2)
+    if (Est2 != 'ok')
+        Fallo := 'enlace'
+    elseif (F2 != 'EN_POSICION' or C2 != C1 or SH2 != SH1)
+        Fallo := 'se_movio'
+    endif
+endif
+if (Fallo == '')
+    get_dict_tuple (X, 'tiempos.t_ocupado_s', Ocupado)
+    vcp_latido (X, Ocupado, OkLatido)
+    if (not OkLatido)
+        Fallo := 'enlace'
+    endif
+endif
+if (Fallo == '')
+    analizar_vista (Imagen, ContSellos, CajaSerie, X, M, R)
+    pieza_incorporar (P, R)
+    get_dict_tuple (R, 'f00', S0)
+    get_dict_tuple (R, 'f01', S1)
+    get_dict_tuple (R, 'serie', Serie)
+    get_dict_tuple (R, 'coinc', Coinc)
+    get_dict_tuple (R, 'conf', Conf)
+    get_dict_tuple (R, 'roi', Roi)
+    get_dict_tuple (R, 'ancho', Ancho)
+    get_dict_tuple (R, 'alto', Alto)
+    get_dict_tuple (R, 'ms', Ms)
+    set_dict_tuple (P, 'angulo', A1)
+    imagen_guardar (Imagen, ContSellos, CajaSerie, X, Id, Paso, Ruta)
+    imagenes_limpiar (X)
+    kv_n ('paso', Paso, 0, K1)
+    kv_n ('angulo', A1, 1, K2)
+    kv_n ('f00', S0, 3, K3)
+    kv_n ('f01', S1, 3, K4)
+    kv_t ('serie', Serie, K5)
+    kv_n ('coinc', Coinc, 0, K6)
+    kv_n ('conf', Conf, 3, K7)
+    kv_t ('fichero', Ruta, K8)
+    kv_n ('roi_r1', Roi[0], 0, K9)
+    kv_n ('roi_c1', Roi[1], 0, K10)
+    kv_n ('roi_r2', Roi[2], 0, K11)
+    kv_n ('roi_c2', Roi[3], 0, K12)
+    kv_n ('ancho', Ancho, 0, K13)
+    kv_n ('alto', Alto, 0, K14)
+    kv_n ('ms', Ms, 0, K15)
+    vcp_info (X, 'imagen', K1 + K2 + K3 + K4 + K5 + K6 + K7 + K8 + K9 + K10 + K11 + K12 + K13 + K14 + K15, Id)
+    log_msg (X, 'INFO', Id, 'vista ' + Paso + ' (' + A1$'.0f' + ' grados): 00=' + S0$'.2f' + ' 01=' + S1$'.2f' + ' serie=[' + Serie + '] coinc=' + Coinc + ' conf=' + Conf$'.2f' + ' ' + Ms + ' ms')
+    pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa)
+    Lineas := ['Pieza ' + Id + '  vista ' + Paso + '  robot a ' + A1$'.0f' + ' grados', '00: ' + S0$'.2f' + '   01: ' + S1$'.2f', 'serie: ' + Serie + '  (' + Coinc + ' de 9, conf ' + Conf$'.2f' + ')', 'de momento: ' + ClaseTxt]
+    ui_mostrar (Imagen, ContSellos, CajaSerie, X, Lineas)
+endif
+return ()
+end procedure
+
+procedure pieza_ordenar (ic: X, P, Cmd, Clase, ClaseTxt, TMax; oc: Fallo)
+* Envía ROTAR o APILAR y espera a que el robot la termine. Una orden pendiente de una conexión
+* anterior se reenvía con su seq (el módulo es idempotente). Un nak 'no_listo' se reintenta con
+* otro seq. Fallo: '' | 'enlace' | 'rechazada' | 'timeout_orden' | 'error_robot'
+get_dict_tuple (X, 'vision.paso_grados', Grados)
+get_dict_tuple (X, 'tiempos.tol_angulo_deg', Tol)
+get_dict_tuple (P, 'id', Id)
+get_dict_tuple (P, 'angulo', AnguloAntes)
+Fallo := ''
+Intentos := 0
+Seguir := 1
+while (Seguir)
+    Seguir := 0
+    get_dict_tuple (P, 'seq_pend', SeqPend)
+    robot_orden (X, Cmd, Id, Grados, Clase, ClaseTxt, SeqPend, Seq, Resultado)
+    if (Resultado == 'ack')
+        set_dict_tuple (P, 'seq_pend', Seq)
+        if (Cmd == 'ROTAR')
+            log_msg (X, 'INFO', Id, 'orden ROTAR ' + Grados$'.0f' + ' grados aceptada (seq ' + Seq + ')')
+        else
+            log_msg (X, 'INFO', Id, 'orden APILAR clase ' + Clase + ' ' + ClaseTxt + ' aceptada (seq ' + Seq + ')')
+        endif
+    elseif (Resultado == 'enlace')
+        Fallo := 'enlace'
+    elseif (Resultado == 'nak:no_listo' and Intentos < 2)
+        log_msg (X, 'WARN', Id, 'orden ' + Cmd + ' rechazada (robot no listo): reintento')
+        set_dict_tuple (P, 'seq_pend', -1)
+        Intentos := Intentos + 1
+        wait_seconds (0.5)
+        Seguir := 1
+    else
+        Fallo := 'rechazada'
+        set_dict_tuple (P, 'seq_pend', -1)
+        log_msg (X, 'ERROR', Id, 'orden ' + Cmd + ' rechazada: ' + Resultado)
+    endif
+endwhile
+if (Fallo == '')
+    get_dict_tuple (P, 'seq_pend', Seq)
+    robot_esperar_fin (X, Seq, Cmd, TMax, AnguloAhora, Final)
+    if (Final == 'hecho')
+        set_dict_tuple (P, 'seq_pend', -1)
+        if (Cmd == 'ROTAR')
+            Dif := fmod(AnguloAhora - AnguloAntes - Grados, 360.0)
+            Dif := min([abs(Dif), 360.0 - abs(Dif)])
+            if (Dif > Tol)
+                log_msg (X, 'WARN', Id, 'el robot giró ' + (AnguloAhora - AnguloAntes)$'.1f' + ' grados y se pidieron ' + Grados$'.1f')
+            endif
+            get_dict_tuple (P, 'giro_total', Giro)
+            set_dict_tuple (P, 'giro_total', Giro + Grados)
+            get_dict_tuple (P, 'paso', Paso)
+            set_dict_tuple (P, 'paso', Paso + 1)
+        endif
+    elseif (Final == 'timeout')
+        Fallo := 'timeout_orden'
+        log_msg (X, 'ERROR', Id, 'el robot no terminó ' + Cmd + ' en ' + TMax$'.0f' + ' s')
+    elseif (Final == 'error_robot')
+        Fallo := 'error_robot'
+        log_msg (X, 'ERROR', Id, 'el robot informa de un error durante ' + Cmd)
+    else
+        Fallo := 'enlace'
+    endif
+endif
+return ()
+end procedure
+
+procedure pieza_recuperar (ic: X, P; oc: Seguir)
+* El enlace cayó con la pieza en curso. Reconecta y solo sigue si el robot sigue con la misma pieza
+* (mismo ciclo); si no, la pieza se da por perdida. Como mucho 3 recuperaciones por pieza.
+get_dict_tuple (P, 'id', Id)
+get_dict_tuple (P, 'ciclo', Ciclo)
+get_dict_tuple (P, 'recuperaciones', N)
+set_dict_tuple (P, 'recuperaciones', N + 1)
+Seguir := 0
+if (N < 3)
+    vcp_conectar (X, Ok)
+    if (Ok)
+        robot_estado (X, Fase, C, SH, A, Estado)
+        if (Estado == 'ok' and C == Ciclo and Fase != 'ERROR')
+            Seguir := 1
+            log_msg (X, 'INFO', Id, 'enlace recuperado: la pieza sigue en el robot, continúo')
+        else
+            log_msg (X, 'WARN', Id, 'enlace recuperado pero el robot ya no tiene esta pieza (ciclo ' + C + ')')
+        endif
+    endif
+endif
+return ()
+end procedure
+
+procedure pieza_cerrar (ic: X, P, Clase, ClaseTxt, Fallo)
+* Cierra la pieza: la cuenta, la anota en el log y manda pieza_fin al módulo.
+get_dict_tuple (P, 'id', Id)
+get_dict_tuple (P, 'ciclo', Ciclo)
+get_dict_tuple (P, 'ts_ini', TsIni)
+get_dict_tuple (P, 't_ini', TIni)
+get_dict_tuple (P, 'vistas', Vistas)
+get_dict_tuple (P, 'giro_total', Giro)
+get_dict_tuple (P, 'serie', Serie)
+get_dict_tuple (P, 'conf', Conf)
+pieza_clase (X, P, ClaseVista, TxtVista, Faltan, Completa)
+ahora_iso (TsFin)
+count_seconds (T)
+Ms := round((T - TIni) * 1000)
+kv_n ('ciclo', Ciclo, 0, K1)
+kv_n ('clase', Clase, 0, K2)
+kv_t ('clase_txt', ClaseTxt, K3)
+kv_t ('faltan', Faltan, K4)
+kv_t ('fallo', Fallo, K5)
+kv_t ('serie', Serie, K6)
+kv_n ('conf', Conf, 3, K7)
+kv_n ('vistas', Vistas, 0, K8)
+kv_n ('giro_total', Giro, 1, K9)
+kv_n ('ms', Ms, 0, K10)
+kv_t ('ts_ini', TsIni, K11)
+kv_t ('ts_fin', TsFin, K12)
+vcp_info (X, 'pieza_fin', K1 + K2 + K3 + K4 + K5 + K6 + K7 + K8 + K9 + K10 + K11 + K12, Id)
+get_dict_tuple (X, 's.n_piezas', NP)
+set_dict_tuple (X, 's.n_piezas', NP + 1)
+set_dict_tuple (X, 's.ciclo_visto', Ciclo)
+get_dict_tuple (X, 's.n_clase_' + Clase, NC)
+set_dict_tuple (X, 's.n_clase_' + Clase, NC + 1)
+get_dict_tuple (X, 's.ms_total', MsTotal)
+set_dict_tuple (X, 's.ms_total', MsTotal + Ms)
+Nivel := 'INFO'
+if (Clase == 9)
+    Nivel := 'ERROR'
+endif
+log_msg (X, Nivel, Id, 'pieza terminada: clase ' + Clase + ' ' + ClaseTxt + ', faltan [' + Faltan + '], ' + Vistas + ' vistas, ' + Giro$'.0f' + ' grados, ' + Ms + ' ms ' + Fallo)
+return ()
+end procedure
+
+procedure pieza_ciclo (ic: X, M, Ciclo)
+* Una pieza de principio a fin: pieza_ini, vistas con giros hasta tenerlo todo o completar la vuelta,
+* clasificación, orden de apilar y pieza_fin. Ante un fallo del sistema la pieza se aparta (clase 9).
+pieza_crear (X, Ciclo, P)
+get_dict_tuple (P, 'id', Id)
+get_dict_tuple (X, 'vision.paso_grados', Paso)
+get_dict_tuple (X, 'tiempos.t_giro_max_s', TGiro)
+get_dict_tuple (X, 'tiempos.t_apilar_max_s', TApilar)
+get_dict_tuple (X, 'tiempos.t_pieza_max_s', TPieza)
+get_dict_tuple (X, 'tiempos.poll_s', Poll)
+NVistas := ceil(360.0 / Paso)
+log_msg (X, 'INFO', Id, 'pieza nueva (ciclo ' + Ciclo + ')')
+kv_n ('ciclo', Ciclo, 0, K1)
+vcp_info (X, 'pieza_ini', K1, Id)
+Estado := 'inspeccionar'
+Clase := 0
+ClaseTxt := 'OK'
+Motivo := ''
+while (Estado != 'fin')
+    Fallo := ''
+    if (Estado == 'inspeccionar')
+        vista_inspeccionar (X, M, P, Fallo)
+        if (Fallo == '')
+            pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa)
+            get_dict_tuple (P, 'paso', NumPaso)
+            if (Completa or NumPaso + 1 >= NVistas)
+                Estado := 'apilar'
+            else
+                Estado := 'rotar'
+            endif
+        endif
+    elseif (Estado == 'rotar')
+        pieza_ordenar (X, P, 'ROTAR', 0, '', TGiro, Fallo)
+        if (Fallo == '')
+            Estado := 'inspeccionar'
+        endif
+    elseif (Estado == 'apilar')
+        pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo)
+        if (Fallo == '')
+            Estado := 'fin'
+        endif
+    endif
+    if (Fallo != '')
+        get_dict_tuple (P, 'reint_vista', Reint)
+        if (Fallo == 'enlace')
+            pieza_recuperar (X, P, Seguir)
+            if (not Seguir)
+                Motivo := 'enlace_perdido'
+                Estado := 'fin'
+            endif
+        elseif ((Fallo == 'se_movio' or Fallo == 'robot_no_listo') and Reint < 3)
+            set_dict_tuple (P, 'reint_vista', Reint + 1)
+            log_msg (X, 'WARN', Id, 'vista descartada (' + Fallo + '), reintento ' + (Reint + 1) + ' de 3')
+            wait_seconds (Poll)
+        else
+            Motivo := Fallo
+            Estado := 'fin'
+        endif
+    endif
+    count_seconds (Ahora)
+    get_dict_tuple (P, 't_ini', TIni)
+    if (Estado != 'fin' and Ahora - TIni > TPieza)
+        Motivo := 'tiempo_pieza'
+        Estado := 'fin'
+        log_msg (X, 'ERROR', Id, 'la pieza supera ' + TPieza$'.0f' + ' s')
+    endif
+endwhile
+if (Motivo != '')
+    * Fallo del sistema: la pieza se aparta como INDETERMINADA si el robot aún la puede recibir.
+    Clase := 9
+    ClaseTxt := 'INDETERMINADA'
+    tuple_find (['camara', 'se_movio', 'robot_no_listo', 'tiempo_pieza', 'rechazada'], Motivo, Idx)
+    if (Idx[0] >= 0)
+        pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo2)
+    endif
+    kv_t ('texto', 'pieza indeterminada: ' + Motivo, KE1)
+    kv_t ('nivel', 'ERROR', KE2)
+    kv_t ('origen', 'vision', KE3)
+    vcp_info (X, 'evento', KE1 + KE2 + KE3, Id)
+endif
+pieza_cerrar (X, P, Clase, ClaseTxt, Motivo)
+return ()
+end procedure
