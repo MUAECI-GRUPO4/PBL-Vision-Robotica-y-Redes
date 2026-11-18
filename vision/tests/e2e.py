@@ -218,7 +218,10 @@ def main() -> int:
     ap.add_argument("nombres", nargs="*")
     ap.add_argument("--lista", action="store_true")
     ap.add_argument("--informe", help="escribe una tabla Markdown con los resultados")
+    ap.add_argument("--debug", action="store_true", help="registro de HALCON a nivel DEBUG")
     args = ap.parse_args()
+    if args.debug:
+        CFG_RAPIDA["log.nivel"] = "DEBUG"
     if args.lista:
         for e in ESCENARIOS:
             print(f"{e.nombre:16s} {e.descripcion}")

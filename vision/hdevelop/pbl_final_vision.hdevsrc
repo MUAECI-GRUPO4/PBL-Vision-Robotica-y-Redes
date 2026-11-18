@@ -44,8 +44,13 @@ Fin := 0
 Fallos := 0
 while (not Fin)
     try
+        get_dict_tuple (X, 'ejecucion.max_piezas', Max)
+        get_dict_tuple (X, 's.n_piezas', NPiezas)
+        if (Max > 0 and NPiezas >= Max)
+            Fin := 1
+        endif
         get_dict_tuple (X, 's.conectado', Conectado)
-        if (not Conectado)
+        if (not Fin and not Conectado)
             vcp_conectar (X, Ok)
             if (not Ok)
                 Fin := 1

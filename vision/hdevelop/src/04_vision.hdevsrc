@@ -261,7 +261,8 @@ try
     get_dict_tuple (X, 'imagenes.ancho_px', AnchoPx)
     get_dict_tuple (X, 'imagenes.calidad', Calidad)
     get_image_size (Imagen, Ancho, Alto)
-    Factor := min([1.0, AnchoPx / Ancho])
+    * con enteros / es división entera (480/768 = 0): de ahí el * 1.0
+    Factor := min([1.0, AnchoPx * 1.0 / Ancho])
     compose3 (Imagen, Imagen, Imagen, Color)
     zoom_image_factor (Color, Pequena, Factor, Factor, 'bilinear')
     hom_mat2d_identity (H0)

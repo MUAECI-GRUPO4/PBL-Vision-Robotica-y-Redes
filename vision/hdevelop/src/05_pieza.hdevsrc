@@ -88,7 +88,11 @@ if (not SerieOk)
     Lista := [Lista, 'serie']
 endif
 Completa := (|Lista| == 0)
-tuple_join (Lista, ' ', Faltan)
+* tuple_join de una tupla vacía devuelve una tupla vacía y vaciaría todo mensaje que la use
+Faltan := ''
+if (not Completa)
+    tuple_join (Lista, ' ', Faltan)
+endif
 if (not Ok00)
     Clase := 1
     ClaseTxt := 'FALTA_00'

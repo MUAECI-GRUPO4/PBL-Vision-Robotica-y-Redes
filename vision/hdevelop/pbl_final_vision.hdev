@@ -35,8 +35,13 @@
 <l>Fallos := 0</l>
 <l>while (not Fin)</l>
 <l>    try</l>
+<l>        get_dict_tuple (X, 'ejecucion.max_piezas', Max)</l>
+<l>        get_dict_tuple (X, 's.n_piezas', NPiezas)</l>
+<l>        if (Max &gt; 0 and NPiezas &gt;= Max)</l>
+<l>            Fin := 1</l>
+<l>        endif</l>
 <l>        get_dict_tuple (X, 's.conectado', Conectado)</l>
-<l>        if (not Conectado)</l>
+<l>        if (not Fin and not Conectado)</l>
 <l>            vcp_conectar (X, Ok)</l>
 <l>            if (not Ok)</l>
 <l>                Fin := 1</l>
@@ -1881,7 +1886,8 @@
 <l>    get_dict_tuple (X, 'imagenes.ancho_px', AnchoPx)</l>
 <l>    get_dict_tuple (X, 'imagenes.calidad', Calidad)</l>
 <l>    get_image_size (Imagen, Ancho, Alto)</l>
-<l>    Factor := min([1.0, AnchoPx / Ancho])</l>
+<c>* con enteros / es división entera (480/768 = 0): de ahí el * 1.0</c>
+<l>    Factor := min([1.0, AnchoPx * 1.0 / Ancho])</l>
 <l>    compose3 (Imagen, Imagen, Imagen, Color)</l>
 <l>    zoom_image_factor (Color, Pequena, Factor, Factor, 'bilinear')</l>
 <l>    hom_mat2d_identity (H0)</l>
@@ -2128,7 +2134,11 @@
 <l>    Lista := [Lista, 'serie']</l>
 <l>endif</l>
 <l>Completa := (|Lista| == 0)</l>
-<l>tuple_join (Lista, ' ', Faltan)</l>
+<c>* tuple_join de una tupla vacía devuelve una tupla vacía y vaciaría todo mensaje que la use</c>
+<l>Faltan := ''</l>
+<l>if (not Completa)</l>
+<l>    tuple_join (Lista, ' ', Faltan)</l>
+<l>endif</l>
 <l>if (not Ok00)</l>
 <l>    Clase := 1</l>
 <l>    ClaseTxt := 'FALTA_00'</l>
