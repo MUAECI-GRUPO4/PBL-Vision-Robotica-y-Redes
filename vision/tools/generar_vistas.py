@@ -9,8 +9,8 @@ a la misma distancia para todas las piezas.
 import numpy as np
 from PIL import Image
 
-RADIO_HUECO_PX = 220            # tamaño nominal del hueco central en la vista final
-VISTA_PX = (768, 608)           # ancho, alto de la vista final
+RADIO_HUECO_PX = 456            # hueco central en la vista final; medido en la captura real de CamExpert
+VISTA_PX = (1280, 1024)         # Nano-C1280: 1280x1024, 8 bits
 DESPLAZAMIENTO = 2.0            # centro de la ventana sobre el eje, en radios del hueco (arriba)
 
 

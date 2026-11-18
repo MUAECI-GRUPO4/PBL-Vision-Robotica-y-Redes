@@ -67,18 +67,23 @@ return ()
 end procedure
 
 procedure modelos_cargar (ic: X; oc: M)
-* Modelos de forma de «00» y «01» creados desde sus plantillas, y modelo Deep OCR en CPU.
+* Modelos de forma de «00» y «01» (varios por sello, uno por plantilla) y modelo Deep OCR en CPU.
 * Si falta una plantilla o el OCR no arranca, lanza excepción: sin modelos no se puede inspeccionar.
 create_dict (M)
 get_dict_tuple (X, 'vision.escala_min', EscMin)
 get_dict_tuple (X, 'vision.escala_max', EscMax)
 Claves := ['m00', 'm01']
-Plantillas := ['vision.plantilla_00', 'vision.plantilla_01']
+Plantillas := ['vision.plantillas_00', 'vision.plantillas_01']
 for I := 0 to 1 by 1
-    get_dict_tuple (X, Plantillas[I], Ruta)
-    read_image (Plantilla, Ruta)
-    create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)
-    set_dict_tuple (M, Claves[I], Modelo)
+    get_dict_tuple (X, Plantillas[I], Lista)
+    tuple_split (Lista, ',', Rutas)
+    Modelos := []
+    for J := 0 to |Rutas| - 1 by 1
+        read_image (Plantilla, Rutas[J])
+        create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)
+        Modelos := [Modelos, Modelo]
+    endfor
+    set_dict_tuple (M, Claves[I], Modelos)
 endfor
 query_available_dl_devices (['runtime'], ['cpu'], Dispositivos)
 create_deep_ocr ('mode', 'auto', Ocr)
@@ -102,6 +107,29 @@ if (|Score| == 0)
     Esc := 1
     Score := 0
 endif
+return ()
+end procedure
+
+procedure mejor_sello (io: Imagen; ic: X, Modelos; oc: Fila, Col, Ang, Esc, Score, Mejor)
+* Prueba todas las plantillas de un sello y se queda con la de más puntuación (las marcas del
+* cajetín varían entre piezas). Mejor = índice del modelo ganador.
+Fila := -1
+Col := -1
+Ang := 0
+Esc := 1
+Score := 0
+Mejor := 0
+for I := 0 to |Modelos| - 1 by 1
+    buscar_sello (Imagen, X, Modelos[I], F, C, A, E, S)
+    if (S > Score)
+        Fila := F
+        Col := C
+        Ang := A
+        Esc := E
+        Score := S
+        Mejor := I
+    endif
+endfor
 return ()
 end procedure
 
@@ -214,8 +242,8 @@ get_dict_tuple (X, 'vision.score_sello_min', Umbral)
 get_dict_tuple (X, 'vision.dist_sellos_min_px', DistMin)
 get_dict_tuple (M, 'm00', M00)
 get_dict_tuple (M, 'm01', M01)
-buscar_sello (Imagen, X, M00, F0, C0, A0, E0, S0)
-buscar_sello (Imagen, X, M01, F1, C1, A1, E1, S1)
+mejor_sello (Imagen, X, M00, F0, C0, A0, E0, S0, I0)
+mejor_sello (Imagen, X, M01, F1, C1, A1, E1, S1, I1)
 * Los dos modelos se parecen: si coinciden en el mismo sitio, es el sello de mayor puntuación.
 if (S0 > 0 and S1 > 0)
     Dist := sqrt((F0 - F1) * (F0 - F1) + (C0 - C1) * (C0 - C1))
@@ -229,11 +257,11 @@ if (S0 > 0 and S1 > 0)
 endif
 gen_empty_obj (ContSellos)
 if (S0 >= Umbral)
-    contorno_sello (Cont0, M00, F0, C0, A0, E0)
+    contorno_sello (Cont0, M00[I0], F0, C0, A0, E0)
     concat_obj (ContSellos, Cont0, ContSellos)
 endif
 if (S1 >= Umbral)
-    contorno_sello (Cont1, M01, F1, C1, A1, E1)
+    contorno_sello (Cont1, M01[I1], F1, C1, A1, E1)
     concat_obj (ContSellos, Cont1, ContSellos)
 endif
 ocr_serie (Imagen, CajaSerie, X, M, Texto, Coinc, Conf, Roi)

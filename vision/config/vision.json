@@ -22,7 +22,7 @@
     "tol_angulo_deg": 3
   },
   "vision": {
-    "paso_grados": 30,
+    "paso_grados": 15,
     "score_sello_min": 0.70,
     "dist_sellos_min_px": 60,
     "escala_min": 0.8,
@@ -30,8 +30,8 @@
     "serie_esperada": "038105243",
     "serie_coinc_min": 5,
     "conf_min": 0.30,
-    "plantilla_00": "modelos/sello_00.png",
-    "plantilla_01": "modelos/sello_01.png"
+    "plantillas_00": "modelos/sello_00_real.png,modelos/sello_00_sim.png",
+    "plantillas_01": "modelos/sello_01_sim.png"
   },
   "camara": {
     "modo": "archivo",

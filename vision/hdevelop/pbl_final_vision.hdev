@@ -489,7 +489,7 @@
 <c>* Formato: 'clave tipo [min max]'; tipo s = texto, n = número.</c>
 <l>Spec := ['red.rol s', 'red.host s', 'red.puerto n 1 65535', 'red.t_conexion_s n 0.1 600', 'red.t_resp_s n 0.05 60', 'red.reintentos n 0 20', 'red.backoff_min_s n 0.05 60', 'red.backoff_max_s n 0.05 600', 'red.reconexion_max_s n 0 86400', 'red.hb_periodo_s n 0.1 600', 'red.max_linea n 256 1000000']</l>
 <l>Spec := [Spec, 'tiempos.poll_s n 0.02 10', 'tiempos.edad_max_ms n 10 600000', 'tiempos.t_giro_max_s n 0.5 600', 'tiempos.t_apilar_max_s n 0.5 600', 'tiempos.t_pieza_max_s n 5 86400', 'tiempos.t_ocupado_s n 0.5 120', 'tiempos.tol_angulo_deg n 0 90']</l>
-<l>Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantilla_00 s', 'vision.plantilla_01 s']</l>
+<l>Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantillas_00 s', 'vision.plantillas_01 s']</l>
 <l>Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20']</l>
 <l>Spec := [Spec, 'imagenes.carpeta s', 'imagenes.ancho_px n 64 4096', 'imagenes.calidad n 1 100', 'imagenes.max n 1 100000']</l>
 <l>Spec := [Spec, 'log.carpeta s', 'log.nivel s', 'log.consola n 0 1', 'ejecucion.max_piezas n 0 1000000', 'ejecucion.visualizar n 0 1', 'ejecucion.pausa_vista_s n 0 60']</l>
@@ -560,13 +560,19 @@
 </interface>
 <body>
 <c>* Las rutas relativas de la configuración cuelgan de la carpeta del proyecto.</c>
-<l>Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'vision.plantilla_00', 'vision.plantilla_01']</l>
+<c>* Las claves de lista (plantillas) llevan varias rutas separadas por comas.</c>
+<l>Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'vision.plantillas_00', 'vision.plantillas_01']</l>
 <l>for I := 0 to |Claves| - 1 by 1</l>
-<l>    get_dict_tuple (X, Claves[I], Ruta)</l>
-<l>    tuple_regexp_test (Ruta, '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)</l>
-<l>    if (not EsAbsoluta)</l>
-<l>        set_dict_tuple (X, Claves[I], Base + '/' + Ruta)</l>
-<l>    endif</l>
+<l>    get_dict_tuple (X, Claves[I], Valor)</l>
+<l>    tuple_split (Valor, ',', Rutas)</l>
+<l>    for J := 0 to |Rutas| - 1 by 1</l>
+<l>        tuple_regexp_test (Rutas[J], '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)</l>
+<l>        if (not EsAbsoluta)</l>
+<l>            Rutas[J] := Base + '/' + Rutas[J]</l>
+<l>        endif</l>
+<l>    endfor</l>
+<l>    tuple_join (Rutas, ',', Nuevo)</l>
+<l>    set_dict_tuple (X, Claves[I], Nuevo)</l>
 <l>endfor</l>
 <l>return ()</l>
 </body>
@@ -1511,18 +1517,23 @@
 </oc>
 </interface>
 <body>
-<c>* Modelos de forma de «00» y «01» creados desde sus plantillas, y modelo Deep OCR en CPU.</c>
+<c>* Modelos de forma de «00» y «01» (varios por sello, uno por plantilla) y modelo Deep OCR en CPU.</c>
 <c>* Si falta una plantilla o el OCR no arranca, lanza excepción: sin modelos no se puede inspeccionar.</c>
 <l>create_dict (M)</l>
 <l>get_dict_tuple (X, 'vision.escala_min', EscMin)</l>
 <l>get_dict_tuple (X, 'vision.escala_max', EscMax)</l>
 <l>Claves := ['m00', 'm01']</l>
-<l>Plantillas := ['vision.plantilla_00', 'vision.plantilla_01']</l>
+<l>Plantillas := ['vision.plantillas_00', 'vision.plantillas_01']</l>
 <l>for I := 0 to 1 by 1</l>
-<l>    get_dict_tuple (X, Plantillas[I], Ruta)</l>
-<l>    read_image (Plantilla, Ruta)</l>
-<l>    create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)</l>
-<l>    set_dict_tuple (M, Claves[I], Modelo)</l>
+<l>    get_dict_tuple (X, Plantillas[I], Lista)</l>
+<l>    tuple_split (Lista, ',', Rutas)</l>
+<l>    Modelos := []</l>
+<l>    for J := 0 to |Rutas| - 1 by 1</l>
+<l>        read_image (Plantilla, Rutas[J])</l>
+<l>        create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)</l>
+<l>        Modelos := [Modelos, Modelo]</l>
+<l>    endfor</l>
+<l>    set_dict_tuple (M, Claves[I], Modelos)</l>
 <l>endfor</l>
 <l>query_available_dl_devices (['runtime'], ['cpu'], Dispositivos)</l>
 <l>create_deep_ocr ('mode', 'auto', Ocr)</l>
@@ -1581,6 +1592,60 @@
 <parameter id="Ang"/>
 <parameter id="Esc"/>
 <parameter id="Score"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="mejor_sello">
+<interface>
+<io>
+<par name="Imagen" base_type="iconic" dimension="0"/>
+</io>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Modelos" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Fila" base_type="ctrl" dimension="0"/>
+<par name="Col" base_type="ctrl" dimension="0"/>
+<par name="Ang" base_type="ctrl" dimension="0"/>
+<par name="Esc" base_type="ctrl" dimension="0"/>
+<par name="Score" base_type="ctrl" dimension="0"/>
+<par name="Mejor" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Prueba todas las plantillas de un sello y se queda con la de más puntuación (las marcas del</c>
+<c>* cajetín varían entre piezas). Mejor = índice del modelo ganador.</c>
+<l>Fila := -1</l>
+<l>Col := -1</l>
+<l>Ang := 0</l>
+<l>Esc := 1</l>
+<l>Score := 0</l>
+<l>Mejor := 0</l>
+<l>for I := 0 to |Modelos| - 1 by 1</l>
+<l>    buscar_sello (Imagen, X, Modelos[I], F, C, A, E, S)</l>
+<l>    if (S &gt; Score)</l>
+<l>        Fila := F</l>
+<l>        Col := C</l>
+<l>        Ang := A</l>
+<l>        Esc := E</l>
+<l>        Score := S</l>
+<l>        Mejor := I</l>
+<l>    endif</l>
+<l>endfor</l>
+<l>return ()</l>
+</body>
+<docu id="mejor_sello">
+<parameters>
+<parameter id="Imagen"/>
+<parameter id="X"/>
+<parameter id="Modelos"/>
+<parameter id="Fila"/>
+<parameter id="Col"/>
+<parameter id="Ang"/>
+<parameter id="Esc"/>
+<parameter id="Score"/>
+<parameter id="Mejor"/>
 </parameters>
 </docu>
 </procedure>
@@ -1813,8 +1878,8 @@
 <l>get_dict_tuple (X, 'vision.dist_sellos_min_px', DistMin)</l>
 <l>get_dict_tuple (M, 'm00', M00)</l>
 <l>get_dict_tuple (M, 'm01', M01)</l>
-<l>buscar_sello (Imagen, X, M00, F0, C0, A0, E0, S0)</l>
-<l>buscar_sello (Imagen, X, M01, F1, C1, A1, E1, S1)</l>
+<l>mejor_sello (Imagen, X, M00, F0, C0, A0, E0, S0, I0)</l>
+<l>mejor_sello (Imagen, X, M01, F1, C1, A1, E1, S1, I1)</l>
 <c>* Los dos modelos se parecen: si coinciden en el mismo sitio, es el sello de mayor puntuación.</c>
 <l>if (S0 &gt; 0 and S1 &gt; 0)</l>
 <l>    Dist := sqrt((F0 - F1) * (F0 - F1) + (C0 - C1) * (C0 - C1))</l>
@@ -1828,11 +1893,11 @@
 <l>endif</l>
 <l>gen_empty_obj (ContSellos)</l>
 <l>if (S0 &gt;= Umbral)</l>
-<l>    contorno_sello (Cont0, M00, F0, C0, A0, E0)</l>
+<l>    contorno_sello (Cont0, M00[I0], F0, C0, A0, E0)</l>
 <l>    concat_obj (ContSellos, Cont0, ContSellos)</l>
 <l>endif</l>
 <l>if (S1 &gt;= Umbral)</l>
-<l>    contorno_sello (Cont1, M01, F1, C1, A1, E1)</l>
+<l>    contorno_sello (Cont1, M01[I1], F1, C1, A1, E1)</l>
 <l>    concat_obj (ContSellos, Cont1, ContSellos)</l>
 <l>endif</l>
 <l>ocr_serie (Imagen, CajaSerie, X, M, Texto, Coinc, Conf, Roi)</l>

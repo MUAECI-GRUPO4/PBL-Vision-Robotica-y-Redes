@@ -1,4 +1,4 @@
-# Estado del proyecto final de Visión (PBL) — 2026-11-18
+# Estado del proyecto final de Visión (PBL) — 2026-11-18 (tras la captura real)
 
 Proyecto: `~/claude/pbl_vision_final` (git local, rama `main`, sin remoto). Enunciados en
 `~/claude/PBLs/vision+redes+robotica/`. Informe: `informe/informe.tex` → `informe/informe.pdf` (`tectonic informe.tex`).
@@ -11,6 +11,11 @@ Proyecto: `~/claude/pbl_vision_final` (git local, rama `main`, sin remoto). Enun
 - Escenario de defectos: 10 piezas clasificadas [0,1,2,3,4,0,1,2,3,4] como se esperaba.
 - Ventana de HDevelop (`ejecucion.visualizar=1`) probada con `hrun` sin avisos; no se ha mirado a ojo en la GUI.
 - Informe LaTeX de 10 páginas con diagramas, tablas y medidas reales.
+
+## Captura real (pendrive, `Captura de pantalla 2026-11-18 195218.png` → `img_real/`)
+Cámara Teledyne DALSA Nano-C1280 GigE, 1280x1024 mono 8 bits, aumento ~2,07x el de la primera simulación. Cambios: cámara simulada a
+hueco de 456 px y vistas de 1280x1024; plantillas nuevas (`modelos/`, varias por sello, mejor puntuación); `paso_grados` 15.
+Sobre la captura: «00» 0,99, serie 9/9 conf 1,0 (`tests/run.sh t_real`, 6/6). Batería e2e 15/15 otra vez con la nueva escala.
 
 ## Pendiente
 1. **Portada y reparto**: nombres y DNI de la pareja y reparto del trabajo (marcados en rojo en el informe).
