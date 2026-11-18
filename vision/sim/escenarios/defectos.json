@@ -1,0 +1,104 @@
+{
+  "piezas": [
+    {
+      "nombre": "A_ok",
+      "foto": "sim/fotos/A_ok.png",
+      "centro": [
+        519.9,
+        830.7
+      ],
+      "radio_hueco": 107.4,
+      "angulo_inicial": 37.0
+    },
+    {
+      "nombre": "A_sin00",
+      "foto": "sim/fotos/A_sin00.png",
+      "centro": [
+        519.9,
+        830.7
+      ],
+      "radio_hueco": 107.4,
+      "angulo_inicial": 112.0
+    },
+    {
+      "nombre": "A_sin01",
+      "foto": "sim/fotos/A_sin01.png",
+      "centro": [
+        519.9,
+        830.7
+      ],
+      "radio_hueco": 107.4,
+      "angulo_inicial": 205.0
+    },
+    {
+      "nombre": "A_sin_serie",
+      "foto": "sim/fotos/A_sin_serie.png",
+      "centro": [
+        519.9,
+        830.7
+      ],
+      "radio_hueco": 107.4,
+      "angulo_inicial": 290.0
+    },
+    {
+      "nombre": "A_serie_mala",
+      "foto": "sim/fotos/A_serie_mala.png",
+      "centro": [
+        519.9,
+        830.7
+      ],
+      "radio_hueco": 107.4,
+      "angulo_inicial": 15.0
+    },
+    {
+      "nombre": "B_ok",
+      "foto": "sim/fotos/B_ok.png",
+      "centro": [
+        545.7,
+        675.3
+      ],
+      "radio_hueco": 85.5,
+      "angulo_inicial": 160.0
+    },
+    {
+      "nombre": "B_sin00",
+      "foto": "sim/fotos/B_sin00.png",
+      "centro": [
+        545.7,
+        675.3
+      ],
+      "radio_hueco": 85.5,
+      "angulo_inicial": 250.0
+    },
+    {
+      "nombre": "B_sin01",
+      "foto": "sim/fotos/B_sin01.png",
+      "centro": [
+        545.7,
+        675.3
+      ],
+      "radio_hueco": 85.5,
+      "angulo_inicial": 75.0
+    },
+    {
+      "nombre": "B_sin_serie",
+      "foto": "sim/fotos/B_sin_serie.png",
+      "centro": [
+        545.7,
+        675.3
+      ],
+      "radio_hueco": 85.5,
+      "angulo_inicial": 330.0
+    },
+    {
+      "nombre": "B_serie_mala",
+      "foto": "sim/fotos/B_serie_mala.png",
+      "centro": [
+        545.7,
+        675.3
+      ],
+      "radio_hueco": 85.5,
+      "angulo_inicial": 190.0
+    }
+  ]
+}

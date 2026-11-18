@@ -61,22 +61,26 @@ def _mascara_suave(forma: tuple[int, int], centro: tuple[float, float], radio: f
     return mascara
 
 
-def _desplazamiento(forma: tuple[int, int], centro: tuple[float, float],
-                    item: dict[str, Any]) -> tuple[float, float]:
-    """Vector hacia la textura de reemplazo: 2.3 radios alejándose del eje, o al revés si no cabe."""
-    radio = float(item["radio"])
-    vector = (float(item["fila"]) - centro[0], float(item["col"]) - centro[1])
-    norma = math.hypot(*vector)
-    if norma == 0.0:
-        raise ValueError("el elemento coincide con el centro de giro")
-    paso = DESPLAZAMIENTO * radio / norma
-    for signo in (1.0, -1.0):
-        destino = (float(item["fila"]) + signo * paso * vector[0],
-                   float(item["col"]) + signo * paso * vector[1])
-        if (radio <= destino[0] <= forma[0] - 1 - radio
-                and radio <= destino[1] <= forma[1] - 1 - radio):
-            return signo * paso * vector[0], signo * paso * vector[1]
-    raise ValueError("no hay textura de reemplazo dentro de la foto")
+def _desplazamiento(foto: np.ndarray, item: dict[str, Any]) -> tuple[float, float]:
+    """Vector hacia la textura de reemplazo: la de menor variación (superficie lisa) entre 16
+    direcciones a 2.3 radios del elemento, para no copiar agujeros ni otros relieves."""
+    radio, forma = float(item["radio"]), foto.shape
+    mejor, mejor_std = None, math.inf
+    media_item = float(foto[int(item["fila"] - radio):int(item["fila"] + radio), int(item["col"] - radio):int(item["col"] + radio)].mean())
+    for k in range(16):
+        angulo = 2.0 * math.pi * k / 16
+        paso = (DESPLAZAMIENTO * radio * math.sin(angulo), DESPLAZAMIENTO * radio * math.cos(angulo))
+        fila, col = float(item["fila"]) + paso[0], float(item["col"]) + paso[1]
+        if not (radio <= fila <= forma[0] - 1 - radio and radio <= col <= forma[1] - 1 - radio):
+            continue
+        trozo = foto[int(fila - radio):int(fila + radio), int(col - radio):int(col + radio)]
+        if abs(float(trozo.mean()) - media_item) > 15:   # el hueco central blanco es liso pero no vale
+            continue
+        if trozo.std() < mejor_std:
+            mejor, mejor_std = paso, float(trozo.std())
+    if mejor is None:
+        raise ValueError("no hay textura de reemplazo dentro de la foto")
+    return mejor
 
 
 def _borrar(foto: np.ndarray, item: dict[str, Any], centro: tuple[float, float],
@@ -84,7 +88,7 @@ def _borrar(foto: np.ndarray, item: dict[str, Any], centro: tuple[float, float],
     """Sustituye el círculo del elemento por la textura de la propia pieza desplazada."""
     forma = foto.shape
     filas, cols = np.indices(forma)
-    desplazamiento_fila, desplazamiento_col = _desplazamiento(forma, centro, item)
+    desplazamiento_fila, desplazamiento_col = _desplazamiento(foto, item)
     fuente = foto[np.clip(np.rint(filas + desplazamiento_fila), 0, forma[0] - 1).astype(np.intp),
                   np.clip(np.rint(cols + desplazamiento_col), 0, forma[1] - 1).astype(np.intp)]
     mascara = _mascara_suave(forma, (float(item["fila"]), float(item["col"])),
