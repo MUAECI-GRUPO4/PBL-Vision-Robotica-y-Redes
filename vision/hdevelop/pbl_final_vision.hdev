@@ -110,7 +110,7 @@
 <l>set_dict_tuple (X, 's.n_ids', 0)</l>
 <l>set_dict_tuple (X, 's.n_piezas', 0)</l>
 <l>set_dict_tuple (X, 's.ms_total', 0)</l>
-<l>set_dict_tuple (X, 's.ventana', -1)</l>
+<l>set_dict_tuple (X, 's.ventana_abierta', 0)</l>
 <l>for Clase := 0 to 9 by 1</l>
 <l>    set_dict_tuple (X, 's.n_clase_' + Clase, 0)</l>
 <l>endfor</l>
@@ -1973,20 +1973,29 @@
 <l>if (Visualizar)</l>
 <l>    try</l>
 <l>        get_image_size (Imagen, Ancho, Alto)</l>
-<l>        get_dict_tuple (X, 's.ventana', Ventana)</l>
-<l>        if (Ventana &lt; 0)</l>
+<l>        get_dict_tuple (X, 's.ventana_abierta', Abierta)</l>
+<l>        if (not Abierta)</l>
 <l>            dev_open_window (0, 0, 900, 900 * Alto / Ancho, 'black', Ventana)</l>
 <l>            set_display_font (Ventana, 14, 'mono', 'true', 'false')</l>
 <l>            set_dict_tuple (X, 's.ventana', Ventana)</l>
+<l>            set_dict_tuple (X, 's.ventana_abierta', 1)</l>
 <l>        endif</l>
+<l>        get_dict_tuple (X, 's.ventana', Ventana)</l>
 <l>        dev_set_window (Ventana)</l>
 <l>        dev_set_part (0, 0, Alto - 1, Ancho - 1)</l>
 <l>        dev_display (Imagen)</l>
 <l>        dev_set_line_width (3)</l>
-<l>        dev_set_color ('green')</l>
-<l>        dev_display (ContSellos)</l>
-<l>        dev_set_color ('yellow')</l>
-<l>        dev_display (CajaSerie)</l>
+<c>* dev_display falla con un objeto vacío (1301): solo se dibuja si hay algo</c>
+<l>        count_obj (ContSellos, NSellos)</l>
+<l>        if (NSellos &gt; 0)</l>
+<l>            dev_set_color ('green')</l>
+<l>            dev_display (ContSellos)</l>
+<l>        endif</l>
+<l>        count_obj (CajaSerie, NCaja)</l>
+<l>        if (NCaja &gt; 0)</l>
+<l>            dev_set_color ('yellow')</l>
+<l>            dev_display (CajaSerie)</l>
+<l>        endif</l>
 <l>        dev_disp_text (Lineas, 'window', 'top', 'left', 'white', 'box', 'true')</l>
 <l>        get_dict_tuple (X, 'ejecucion.pausa_vista_s', Pausa)</l>
 <l>        if (Pausa &gt; 0)</l>

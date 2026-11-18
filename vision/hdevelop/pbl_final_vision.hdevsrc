@@ -109,7 +109,7 @@ set_dict_tuple (X, 's.ciclo_visto', -1)
 set_dict_tuple (X, 's.n_ids', 0)
 set_dict_tuple (X, 's.n_piezas', 0)
 set_dict_tuple (X, 's.ms_total', 0)
-set_dict_tuple (X, 's.ventana', -1)
+set_dict_tuple (X, 's.ventana_abierta', 0)
 for Clase := 0 to 9 by 1
     set_dict_tuple (X, 's.n_clase_' + Clase, 0)
 endfor
