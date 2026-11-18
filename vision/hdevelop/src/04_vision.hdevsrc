@@ -252,6 +252,18 @@ set_dict_tuple (R, 'ms', round((T1 - T0) * 1000))
 return ()
 end procedure
 
+procedure pintar_borde (io: Contorno, R, G, B; oo: R2, G2, B2; ic: H, Cr, Cg, Cb)
+* Dibuja el contorno (transformado con H) con 3 px de grosor en color (Cr, Cg, Cb). paint_region y
+* paint_xld usan solo el primer valor de Grayval en imágenes de 3 canales, de ahí un canal a la vez.
+affine_trans_contour_xld (Contorno, Trans, H)
+gen_region_contour_xld (Trans, Borde, 'margin')
+dilation_circle (Borde, Grueso, 1.5)
+paint_region (Grueso, R, R2, Cr, 'fill')
+paint_region (Grueso, G, G2, Cg, 'fill')
+paint_region (Grueso, B, B2, Cb, 'fill')
+return ()
+end procedure
+
 procedure imagen_guardar (io: Imagen, ContSellos, CajaSerie; ic: X, Pieza, Paso; oc: Ruta)
 * JPEG anotado (sellos en verde, número en amarillo) en miniatura. Ruta '' si falla: la imagen
 * es informativa y nunca debe parar la inspección.
@@ -263,29 +275,31 @@ try
     get_image_size (Imagen, Ancho, Alto)
     * con enteros / es división entera (480/768 = 0): de ahí el * 1.0
     Factor := min([1.0, AnchoPx * 1.0 / Ancho])
-    compose3 (Imagen, Imagen, Imagen, Color)
-    zoom_image_factor (Color, Pequena, Factor, Factor, 'bilinear')
+    zoom_image_factor (Imagen, Gris, Factor, Factor, 'bilinear')
+    copy_image (Gris, R)
+    copy_image (Gris, G)
+    copy_image (Gris, B)
     hom_mat2d_identity (H0)
     hom_mat2d_scale (H0, Factor, Factor, 0, 0, H)
     count_obj (ContSellos, NSellos)
     if (NSellos > 0)
-        affine_trans_contour_xld (ContSellos, ContP, H)
-        paint_xld (ContP, Pequena, Pequena, [0, 255, 0])
+        pintar_borde (ContSellos, R, G, B, R, G, B, H, 0, 255, 0)
     endif
     count_obj (CajaSerie, NCaja)
     if (NCaja > 0)
-        affine_trans_contour_xld (CajaSerie, CajaP, H)
-        paint_xld (CajaP, Pequena, Pequena, [255, 220, 0])
+        pintar_borde (CajaSerie, R, G, B, R, G, B, H, 255, 220, 0)
     endif
+    compose3 (R, G, B, Color)
     file_exists (Carpeta, Existe)
     if (not Existe)
         make_dir (Carpeta)
     endif
     Fichero := Carpeta + '/' + Pieza + '_' + Paso$'02d' + '.jpg'
-    write_image (Pequena, 'jpeg ' + round(Calidad)$'d', 0, Fichero)
+    write_image (Color, 'jpeg ' + round(Calidad)$'d', 0, Fichero)
     Ruta := Fichero
 catch (Ex)
-    log_msg (X, 'WARN', Pieza, 'no se pudo guardar la imagen anotada (error ' + Ex[0] + ')')
+    dev_get_exception_data (Ex, 'error_message', Mensaje)
+    log_msg (X, 'WARN', Pieza, 'no se pudo guardar la imagen anotada (error ' + Ex[0] + ': ' + Mensaje + ')')
 endtry
 return ()
 end procedure

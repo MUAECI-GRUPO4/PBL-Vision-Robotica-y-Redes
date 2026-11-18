@@ -152,7 +152,7 @@
 <l>    Texto := Texto + Nombres[Clase] + '=' + NC + ' '</l>
 <l>endfor</l>
 <l>get_dict_tuple (X, 's.n_clase_9', N9)</l>
-<l>log_msg (X, 'INFO', '', 'resumen: ' + N + ' piezas, ' + Texto + 'INDETERMINADA=' + N9 + ', ciclo medio ' + Medio$'.0f' + ' ms, ' + Con + ' conexiones, ' + Desc + ' mensajes descartados')</l>
+<l>log_msg (X, 'INFO', '', 'resumen: ' + N + ' piezas, ' + Texto + 'INDETERMINADA=' + N9 + ', ciclo medio ' + Medio$'.0f' + ' ms, ' + Con + ' conexiones, ' + Desc + ' mensajes descartados, latencia petición/respuesta media ' + RMedio$'.1f' + ' ms, máxima ' + RM$'.1f' + ' ms (' + RN + ' peticiones)')</l>
 <l>return ()</l>
 </body>
 <docu id="resumen_final">
@@ -1861,6 +1861,53 @@
 </parameters>
 </docu>
 </procedure>
+<procedure name="pintar_borde">
+<interface>
+<io>
+<par name="Contorno" base_type="iconic" dimension="0"/>
+<par name="R" base_type="iconic" dimension="0"/>
+<par name="G" base_type="iconic" dimension="0"/>
+<par name="B" base_type="iconic" dimension="0"/>
+</io>
+<oo>
+<par name="R2" base_type="iconic" dimension="0"/>
+<par name="G2" base_type="iconic" dimension="0"/>
+<par name="B2" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="H" base_type="ctrl" dimension="0"/>
+<par name="Cr" base_type="ctrl" dimension="0"/>
+<par name="Cg" base_type="ctrl" dimension="0"/>
+<par name="Cb" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Dibuja el contorno (transformado con H) con 3 px de grosor en color (Cr, Cg, Cb). paint_region y</c>
+<c>* paint_xld usan solo el primer valor de Grayval en imágenes de 3 canales, de ahí un canal a la vez.</c>
+<l>affine_trans_contour_xld (Contorno, Trans, H)</l>
+<l>gen_region_contour_xld (Trans, Borde, 'margin')</l>
+<l>dilation_circle (Borde, Grueso, 1.5)</l>
+<l>paint_region (Grueso, R, R2, Cr, 'fill')</l>
+<l>paint_region (Grueso, G, G2, Cg, 'fill')</l>
+<l>paint_region (Grueso, B, B2, Cb, 'fill')</l>
+<l>return ()</l>
+</body>
+<docu id="pintar_borde">
+<parameters>
+<parameter id="Contorno"/>
+<parameter id="R"/>
+<parameter id="G"/>
+<parameter id="B"/>
+<parameter id="R2"/>
+<parameter id="G2"/>
+<parameter id="B2"/>
+<parameter id="H"/>
+<parameter id="Cr"/>
+<parameter id="Cg"/>
+<parameter id="Cb"/>
+</parameters>
+</docu>
+</procedure>
 <procedure name="imagen_guardar">
 <interface>
 <io>
@@ -1888,29 +1935,31 @@
 <l>    get_image_size (Imagen, Ancho, Alto)</l>
 <c>* con enteros / es división entera (480/768 = 0): de ahí el * 1.0</c>
 <l>    Factor := min([1.0, AnchoPx * 1.0 / Ancho])</l>
-<l>    compose3 (Imagen, Imagen, Imagen, Color)</l>
-<l>    zoom_image_factor (Color, Pequena, Factor, Factor, 'bilinear')</l>
+<l>    zoom_image_factor (Imagen, Gris, Factor, Factor, 'bilinear')</l>
+<l>    copy_image (Gris, R)</l>
+<l>    copy_image (Gris, G)</l>
+<l>    copy_image (Gris, B)</l>
 <l>    hom_mat2d_identity (H0)</l>
 <l>    hom_mat2d_scale (H0, Factor, Factor, 0, 0, H)</l>
 <l>    count_obj (ContSellos, NSellos)</l>
 <l>    if (NSellos &gt; 0)</l>
-<l>        affine_trans_contour_xld (ContSellos, ContP, H)</l>
-<l>        paint_xld (ContP, Pequena, Pequena, [0, 255, 0])</l>
+<l>        pintar_borde (ContSellos, R, G, B, R, G, B, H, 0, 255, 0)</l>
 <l>    endif</l>
 <l>    count_obj (CajaSerie, NCaja)</l>
 <l>    if (NCaja &gt; 0)</l>
-<l>        affine_trans_contour_xld (CajaSerie, CajaP, H)</l>
-<l>        paint_xld (CajaP, Pequena, Pequena, [255, 220, 0])</l>
+<l>        pintar_borde (CajaSerie, R, G, B, R, G, B, H, 255, 220, 0)</l>
 <l>    endif</l>
+<l>    compose3 (R, G, B, Color)</l>
 <l>    file_exists (Carpeta, Existe)</l>
 <l>    if (not Existe)</l>
 <l>        make_dir (Carpeta)</l>
 <l>    endif</l>
 <l>    Fichero := Carpeta + '/' + Pieza + '_' + Paso$'02d' + '.jpg'</l>
-<l>    write_image (Pequena, 'jpeg ' + round(Calidad)$'d', 0, Fichero)</l>
+<l>    write_image (Color, 'jpeg ' + round(Calidad)$'d', 0, Fichero)</l>
 <l>    Ruta := Fichero</l>
 <l>catch (Ex)</l>
-<l>    log_msg (X, 'WARN', Pieza, 'no se pudo guardar la imagen anotada (error ' + Ex[0] + ')')</l>
+<l>    dev_get_exception_data (Ex, 'error_message', Mensaje)</l>
+<l>    log_msg (X, 'WARN', Pieza, 'no se pudo guardar la imagen anotada (error ' + Ex[0] + ': ' + Mensaje + ')')</l>
 <l>endtry</l>
 <l>return ()</l>
 </body>

@@ -140,6 +140,6 @@ for Clase := 0 to 4 by 1
     Texto := Texto + Nombres[Clase] + '=' + NC + ' '
 endfor
 get_dict_tuple (X, 's.n_clase_9', N9)
-log_msg (X, 'INFO', '', 'resumen: ' + N + ' piezas, ' + Texto + 'INDETERMINADA=' + N9 + ', ciclo medio ' + Medio$'.0f' + ' ms, ' + Con + ' conexiones, ' + Desc + ' mensajes descartados')
+log_msg (X, 'INFO', '', 'resumen: ' + N + ' piezas, ' + Texto + 'INDETERMINADA=' + N9 + ', ciclo medio ' + Medio$'.0f' + ' ms, ' + Con + ' conexiones, ' + Desc + ' mensajes descartados, latencia petición/respuesta media ' + RMedio$'.1f' + ' ms, máxima ' + RM$'.1f' + ' ms (' + RN + ' peticiones)')
 return ()
 end procedure
