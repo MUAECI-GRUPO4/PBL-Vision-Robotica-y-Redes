@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import json
 import os
+import signal
 import sys
 import time
 from dataclasses import dataclass
@@ -691,6 +692,8 @@ async def principal(args) -> int:
     if args.max_tiempo > 0:
         tareas.append(asyncio.create_task(vigilar_tiempo(args.max_tiempo, control, registro)))
 
+    for senal in (signal.SIGINT, signal.SIGTERM):  # también si el lanzador dejó SIGINT ignorado
+        asyncio.get_running_loop().add_signal_handler(senal, control.parada.set)
     try:
         await control.parada.wait()
     finally:
