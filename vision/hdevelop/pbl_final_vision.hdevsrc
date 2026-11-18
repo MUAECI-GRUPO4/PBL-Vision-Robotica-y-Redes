@@ -7,20 +7,17 @@
 * girar la pieza -> repetir hasta tenerlo todo o completar 360 grados -> clasificar -> pedir apilar.
 *
 * Todos los parámetros están en config/vision.json (nada de IP, puertos, tiempos ni umbrales aquí).
-* La carpeta del proyecto se toma de VISION_DIR o, si no existe, de la ruta fija de abajo.
+* La carpeta del proyecto se busca sola (carpeta_proyecto): VISION_DIR o la carpeta desde la que se abre.
 * Los procedimientos locales vienen de hdevelop/src/*.hdevsrc (generado con tools/construir.sh).
 * =====================================================================
 
 procedure main()
 dev_update_off ()
-Carpeta := '/home/godzilin/claude/pbl_vision_final'
-tuple_environment (['VISION_DIR', 'VISION_CONFIG'], Entorno)
-if (Entorno[0] != '')
-    Carpeta := Entorno[0]
-endif
+carpeta_proyecto (Carpeta)
+tuple_environment (['VISION_CONFIG'], Entorno)
 Ruta := Carpeta + '/config/vision.json'
-if (Entorno[1] != '')
-    Ruta := Entorno[1]
+if (Entorno[0] != '')
+    Ruta := Entorno[0]
 endif
 cfg_cargar (Ruta, Carpeta, X, Error)
 if (Error != '')

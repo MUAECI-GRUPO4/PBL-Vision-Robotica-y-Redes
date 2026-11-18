@@ -37,6 +37,11 @@ while (not Ok and Intento < Reint)
             read_image (Imagen, Ruta)
         else
             get_dict_tuple (X, 's.fg', FG)
+            * La cámara emite sin parar y hay fotogramas encolados: se tiran los viejos para que la imagen sea de ahora
+            get_dict_tuple (X, 'camara.descartar_frames', Descartar)
+            for K := 1 to Descartar by 1
+                grab_image (Imagen, FG)
+            endfor
             grab_image (Imagen, FG)
         endif
         count_channels (Imagen, Canales)

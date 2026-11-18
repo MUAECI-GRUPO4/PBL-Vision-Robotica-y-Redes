@@ -23,13 +23,13 @@
   },
   "vision": {
     "paso_grados": 15,
-    "score_sello_min": 0.70,
+    "score_sello_min": 0.7,
     "dist_sellos_min_px": 60,
     "escala_min": 0.8,
     "escala_max": 1.25,
     "serie_esperada": "038105243",
     "serie_coinc_min": 5,
-    "conf_min": 0.30,
+    "conf_min": 0.3,
     "plantillas_00": "modelos/sello_00_real.png,modelos/sello_00_sim.png",
     "plantillas_01": "modelos/sello_01_sim.png"
   },
@@ -38,7 +38,8 @@
     "fichero": "sim/camara/actual.png",
     "dispositivo": "default",
     "t_captura_s": 2.0,
-    "reintentos": 3
+    "reintentos": 3,
+    "descartar_frames": 2
   },
   "imagenes": {
     "carpeta": "imagenes",
@@ -55,5 +56,10 @@
     "max_piezas": 0,
     "visualizar": 1,
     "pausa_vista_s": 0
+  },
+  "manual": {
+    "entrada": "ventana",
+    "guion": "",
+    "carpeta_capturas": "capturas"
   }
 }

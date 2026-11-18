@@ -79,6 +79,27 @@ endif
 return ()
 end procedure
 
+procedure carpeta_proyecto (oc: Carpeta)
+* Carpeta del proyecto: VISION_DIR; si no, la actual (o su padre) si contiene config/vision.json, que es
+* lo que ocurre al abrir el programa desde hdevelop/ en cualquier ordenador; y como último recurso la
+* ruta de este portátil.
+tuple_environment (['VISION_DIR'], Entorno)
+Carpeta := '/home/godzilin/claude/pbl_vision_final'
+if (Entorno[0] != '')
+    Carpeta := Entorno[0]
+else
+    get_current_dir (Actual)
+    file_exists (Actual + '/config/vision.json', EnActual)
+    file_exists (Actual + '/../config/vision.json', EnPadre)
+    if (EnActual)
+        Carpeta := Actual
+    elseif (EnPadre)
+        Carpeta := Actual + '/..'
+    endif
+endif
+return ()
+end procedure
+
 procedure consola (ic: Texto)
 * Una línea en la salida estándar.
 try
@@ -151,7 +172,7 @@ procedure cfg_validar (ic: X; oc: Error)
 Spec := ['red.rol s', 'red.host s', 'red.puerto n 1 65535', 'red.t_conexion_s n 0.1 600', 'red.t_resp_s n 0.05 60', 'red.reintentos n 0 20', 'red.backoff_min_s n 0.05 60', 'red.backoff_max_s n 0.05 600', 'red.reconexion_max_s n 0 86400', 'red.hb_periodo_s n 0.1 600', 'red.max_linea n 256 1000000']
 Spec := [Spec, 'tiempos.poll_s n 0.02 10', 'tiempos.edad_max_ms n 10 600000', 'tiempos.t_giro_max_s n 0.5 600', 'tiempos.t_apilar_max_s n 0.5 600', 'tiempos.t_pieza_max_s n 5 86400', 'tiempos.t_ocupado_s n 0.5 120', 'tiempos.tol_angulo_deg n 0 90']
 Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantillas_00 s', 'vision.plantillas_01 s']
-Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20']
+Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20', 'camara.descartar_frames n 0 20', 'manual.entrada s', 'manual.guion s', 'manual.carpeta_capturas s']
 Spec := [Spec, 'imagenes.carpeta s', 'imagenes.ancho_px n 64 4096', 'imagenes.calidad n 1 100', 'imagenes.max n 1 100000']
 Spec := [Spec, 'log.carpeta s', 'log.nivel s', 'log.consola n 0 1', 'ejecucion.max_piezas n 0 1000000', 'ejecucion.visualizar n 0 1', 'ejecucion.pausa_vista_s n 0 60']
 Error := ''
@@ -183,6 +204,10 @@ if (Error == '')
     if (Rol != 'cliente' and Rol != 'servidor')
         Error := Error + 'red.rol debe ser cliente o servidor; '
     endif
+    get_dict_tuple (X, 'manual.entrada', Entrada)
+    if (Entrada != 'ventana' and Entrada != 'guion')
+        Error := Error + 'manual.entrada debe ser ventana o guion; '
+    endif
     get_dict_tuple (X, 'camara.modo', Modo)
     if (Modo != 'archivo' and Modo != 'gige')
         Error := Error + 'camara.modo debe ser archivo o gige; '
@@ -209,7 +234,7 @@ end procedure
 procedure cfg_rutas (ic: X, Base)
 * Las rutas relativas de la configuración cuelgan de la carpeta del proyecto.
 * Las claves de lista (plantillas) llevan varias rutas separadas por comas.
-Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'vision.plantillas_00', 'vision.plantillas_01']
+Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'manual.carpeta_capturas', 'vision.plantillas_00', 'vision.plantillas_01']
 for I := 0 to |Claves| - 1 by 1
     get_dict_tuple (X, Claves[I], Valor)
     tuple_split (Valor, ',', Rutas)

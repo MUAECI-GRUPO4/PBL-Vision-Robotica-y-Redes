@@ -21,3 +21,4 @@ informe/*.fdb_latexmk
 # salidas de pruebas (se regeneran)
 tests/salida/
 sim/fotos/
+capturas/
