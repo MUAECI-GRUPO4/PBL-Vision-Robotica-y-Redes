@@ -456,6 +456,7 @@ class Modulo:
         self.peticiones_global = 0
         self.ack_perdido_aplicado = False
         self.cierre_aplicado = False
+        self.silencio_aplicado = False
 
     # ---- puesta en marcha ------------------------------------------------- #
     async def servir(self) -> None:
@@ -574,7 +575,8 @@ class Modulo:
         if cerrar:
             return False
         if (self.fallos.silencio is not None and conn.peticiones == self.fallos.silencio
-                and not conn.silencio_activado):
+                and not self.silencio_aplicado):  # una sola vez, no en cada reconexión
+            self.silencio_aplicado = True
             conn.silencio_activado = True
             conn.silencio_hasta = time.monotonic() + self.args.silencio_s
             self.registro.escribir(
