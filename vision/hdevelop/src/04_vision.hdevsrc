@@ -78,17 +78,25 @@ create_dict (M)
 get_dict_tuple (X, 'vision.escala_min', EscMin)
 get_dict_tuple (X, 'vision.escala_max', EscMax)
 Claves := ['m00', 'm01']
-Plantillas := ['vision.plantillas_00', 'vision.plantillas_01']
+ClavesPeso := ['p00', 'p01']
+Plantillas := ['vision.plantillas_00', 'vision.plantillas_00_digitos', 'vision.plantillas_01', 'vision.plantillas_01_digitos']
+get_dict_tuple (X, 'vision.peso_digitos', PesoDigitos)
+* Plantilla completa (dígitos + cajetín) pesa 1; plantilla solo de dígitos pesa peso_digitos: detecta el sello sin cajetín, pero puntúa menos.
 for I := 0 to 1 by 1
-    get_dict_tuple (X, Plantillas[I], Lista)
-    tuple_split (Lista, ',', Rutas)
     Modelos := []
-    for J := 0 to |Rutas| - 1 by 1
-        read_image (Plantilla, Rutas[J])
-        create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)
-        Modelos := [Modelos, Modelo]
+    Pesos := []
+    for T := 0 to 1 by 1
+        get_dict_tuple (X, Plantillas[I * 2 + T], Lista)
+        tuple_split (Lista, ',', Rutas)
+        for J := 0 to |Rutas| - 1 by 1
+            read_image (Plantilla, Rutas[J])
+            create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)
+            Modelos := [Modelos, Modelo]
+            Pesos := [Pesos, 1.0 - T * (1.0 - PesoDigitos)]
+        endfor
     endfor
     set_dict_tuple (M, Claves[I], Modelos)
+    set_dict_tuple (M, ClavesPeso[I], Pesos)
 endfor
 query_available_dl_devices (['runtime'], ['cpu'], Dispositivos)
 create_deep_ocr ('mode', 'auto', Ocr)
@@ -115,9 +123,9 @@ endif
 return ()
 end procedure
 
-procedure mejor_sello (io: Imagen; ic: X, Modelos; oc: Fila, Col, Ang, Esc, Score, Mejor)
+procedure mejor_sello (io: Imagen; ic: X, Modelos, Pesos; oc: Fila, Col, Ang, Esc, Score, Mejor)
 * Prueba todas las plantillas de un sello y se queda con la de más puntuación (las marcas del
-* cajetín varían entre piezas). Mejor = índice del modelo ganador.
+* cajetín varían entre piezas); la puntuación de cada plantilla se multiplica por su peso. Mejor = índice del modelo ganador.
 Fila := -1
 Col := -1
 Ang := 0
@@ -126,6 +134,7 @@ Score := 0
 Mejor := 0
 for I := 0 to |Modelos| - 1 by 1
     buscar_sello (Imagen, X, Modelos[I], F, C, A, E, S)
+    S := S * Pesos[I]
     if (S > Score)
         Fila := F
         Col := C
@@ -247,8 +256,10 @@ get_dict_tuple (X, 'vision.score_sello_min', Umbral)
 get_dict_tuple (X, 'vision.dist_sellos_min_px', DistMin)
 get_dict_tuple (M, 'm00', M00)
 get_dict_tuple (M, 'm01', M01)
-mejor_sello (Imagen, X, M00, F0, C0, A0, E0, S0, I0)
-mejor_sello (Imagen, X, M01, F1, C1, A1, E1, S1, I1)
+get_dict_tuple (M, 'p00', P00)
+get_dict_tuple (M, 'p01', P01)
+mejor_sello (Imagen, X, M00, P00, F0, C0, A0, E0, S0, I0)
+mejor_sello (Imagen, X, M01, P01, F1, C1, A1, E1, S1, I1)
 * Los dos modelos se parecen: si coinciden en el mismo sitio, es el sello de mayor puntuación.
 if (S0 > 0 and S1 > 0)
     Dist := sqrt((F0 - F1) * (F0 - F1) + (C0 - C1) * (C0 - C1))

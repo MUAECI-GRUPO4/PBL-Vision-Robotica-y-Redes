@@ -544,7 +544,7 @@
 <c>* Formato: 'clave tipo [min max]'; tipo s = texto, n = número.</c>
 <l>Spec := ['red.rol s', 'red.host s', 'red.puerto n 1 65535', 'red.t_conexion_s n 0.1 600', 'red.t_resp_s n 0.05 60', 'red.reintentos n 0 20', 'red.backoff_min_s n 0.05 60', 'red.backoff_max_s n 0.05 600', 'red.reconexion_max_s n 0 86400', 'red.hb_periodo_s n 0.1 600', 'red.max_linea n 256 1000000']</l>
 <l>Spec := [Spec, 'tiempos.poll_s n 0.02 10', 'tiempos.edad_max_ms n 10 600000', 'tiempos.t_giro_max_s n 0.5 600', 'tiempos.t_apilar_max_s n 0.5 600', 'tiempos.t_pieza_max_s n 5 86400', 'tiempos.t_ocupado_s n 0.5 120', 'tiempos.tol_angulo_deg n 0 90']</l>
-<l>Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantillas_00 s', 'vision.plantillas_01 s']</l>
+<l>Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantillas_00 s', 'vision.plantillas_01 s', 'vision.plantillas_00_digitos s', 'vision.plantillas_01_digitos s', 'vision.peso_digitos n 0.1 1']</l>
 <l>Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20', 'camara.descartar_frames n 0 20', 'manual.entrada s', 'manual.guion s', 'manual.carpeta_capturas s']</l>
 <l>Spec := [Spec, 'imagenes.carpeta s', 'imagenes.ancho_px n 64 4096', 'imagenes.calidad n 1 100', 'imagenes.max n 1 100000']</l>
 <l>Spec := [Spec, 'log.carpeta s', 'log.nivel s', 'log.consola n 0 1', 'ejecucion.max_piezas n 0 1000000', 'ejecucion.visualizar n 0 1', 'ejecucion.pausa_vista_s n 0 60']</l>
@@ -620,7 +620,7 @@
 <body>
 <c>* Las rutas relativas de la configuración cuelgan de la carpeta del proyecto.</c>
 <c>* Las claves de lista (plantillas) llevan varias rutas separadas por comas.</c>
-<l>Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'manual.carpeta_capturas', 'vision.plantillas_00', 'vision.plantillas_01']</l>
+<l>Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'manual.carpeta_capturas', 'vision.plantillas_00', 'vision.plantillas_01', 'vision.plantillas_00_digitos', 'vision.plantillas_01_digitos']</l>
 <l>for I := 0 to |Claves| - 1 by 1</l>
 <l>    get_dict_tuple (X, Claves[I], Valor)</l>
 <l>    tuple_split (Valor, ',', Rutas)</l>
@@ -1587,17 +1587,25 @@
 <l>get_dict_tuple (X, 'vision.escala_min', EscMin)</l>
 <l>get_dict_tuple (X, 'vision.escala_max', EscMax)</l>
 <l>Claves := ['m00', 'm01']</l>
-<l>Plantillas := ['vision.plantillas_00', 'vision.plantillas_01']</l>
+<l>ClavesPeso := ['p00', 'p01']</l>
+<l>Plantillas := ['vision.plantillas_00', 'vision.plantillas_00_digitos', 'vision.plantillas_01', 'vision.plantillas_01_digitos']</l>
+<l>get_dict_tuple (X, 'vision.peso_digitos', PesoDigitos)</l>
+<c>* Plantilla completa (dígitos + cajetín) pesa 1; plantilla solo de dígitos pesa peso_digitos: detecta el sello sin cajetín, pero puntúa menos.</c>
 <l>for I := 0 to 1 by 1</l>
-<l>    get_dict_tuple (X, Plantillas[I], Lista)</l>
-<l>    tuple_split (Lista, ',', Rutas)</l>
 <l>    Modelos := []</l>
-<l>    for J := 0 to |Rutas| - 1 by 1</l>
-<l>        read_image (Plantilla, Rutas[J])</l>
-<l>        create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)</l>
-<l>        Modelos := [Modelos, Modelo]</l>
+<l>    Pesos := []</l>
+<l>    for T := 0 to 1 by 1</l>
+<l>        get_dict_tuple (X, Plantillas[I * 2 + T], Lista)</l>
+<l>        tuple_split (Lista, ',', Rutas)</l>
+<l>        for J := 0 to |Rutas| - 1 by 1</l>
+<l>            read_image (Plantilla, Rutas[J])</l>
+<l>            create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)</l>
+<l>            Modelos := [Modelos, Modelo]</l>
+<l>            Pesos := [Pesos, 1.0 - T * (1.0 - PesoDigitos)]</l>
+<l>        endfor</l>
 <l>    endfor</l>
 <l>    set_dict_tuple (M, Claves[I], Modelos)</l>
+<l>    set_dict_tuple (M, ClavesPeso[I], Pesos)</l>
 <l>endfor</l>
 <l>query_available_dl_devices (['runtime'], ['cpu'], Dispositivos)</l>
 <l>create_deep_ocr ('mode', 'auto', Ocr)</l>
@@ -1667,6 +1675,7 @@
 <ic>
 <par name="X" base_type="ctrl" dimension="0"/>
 <par name="Modelos" base_type="ctrl" dimension="0"/>
+<par name="Pesos" base_type="ctrl" dimension="0"/>
 </ic>
 <oc>
 <par name="Fila" base_type="ctrl" dimension="0"/>
@@ -1679,7 +1688,7 @@
 </interface>
 <body>
 <c>* Prueba todas las plantillas de un sello y se queda con la de más puntuación (las marcas del</c>
-<c>* cajetín varían entre piezas). Mejor = índice del modelo ganador.</c>
+<c>* cajetín varían entre piezas); la puntuación de cada plantilla se multiplica por su peso. Mejor = índice del modelo ganador.</c>
 <l>Fila := -1</l>
 <l>Col := -1</l>
 <l>Ang := 0</l>
@@ -1688,6 +1697,7 @@
 <l>Mejor := 0</l>
 <l>for I := 0 to |Modelos| - 1 by 1</l>
 <l>    buscar_sello (Imagen, X, Modelos[I], F, C, A, E, S)</l>
+<l>    S := S * Pesos[I]</l>
 <l>    if (S &gt; Score)</l>
 <l>        Fila := F</l>
 <l>        Col := C</l>
@@ -1704,6 +1714,7 @@
 <parameter id="Imagen"/>
 <parameter id="X"/>
 <parameter id="Modelos"/>
+<parameter id="Pesos"/>
 <parameter id="Fila"/>
 <parameter id="Col"/>
 <parameter id="Ang"/>
@@ -1942,8 +1953,10 @@
 <l>get_dict_tuple (X, 'vision.dist_sellos_min_px', DistMin)</l>
 <l>get_dict_tuple (M, 'm00', M00)</l>
 <l>get_dict_tuple (M, 'm01', M01)</l>
-<l>mejor_sello (Imagen, X, M00, F0, C0, A0, E0, S0, I0)</l>
-<l>mejor_sello (Imagen, X, M01, F1, C1, A1, E1, S1, I1)</l>
+<l>get_dict_tuple (M, 'p00', P00)</l>
+<l>get_dict_tuple (M, 'p01', P01)</l>
+<l>mejor_sello (Imagen, X, M00, P00, F0, C0, A0, E0, S0, I0)</l>
+<l>mejor_sello (Imagen, X, M01, P01, F1, C1, A1, E1, S1, I1)</l>
 <c>* Los dos modelos se parecen: si coinciden en el mismo sitio, es el sello de mayor puntuación.</c>
 <l>if (S0 &gt; 0 and S1 &gt; 0)</l>
 <l>    Dist := sqrt((F0 - F1) * (F0 - F1) + (C0 - C1) * (C0 - C1))</l>

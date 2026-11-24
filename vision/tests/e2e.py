@@ -36,6 +36,9 @@ SIM_RAPIDO = ["--t-pick", "0.3", "--t-giro-base", "0.1", "--t-giro-por-grado", "
 CFG_RAPIDA = {
     "tiempos.poll_s": 0.1, "red.t_resp_s": 0.5, "red.backoff_min_s": 0.2, "red.backoff_max_s": 1.0,
     "ejecucion.visualizar": 0, "log.nivel": "INFO", "tiempos.t_giro_max_s": 8, "tiempos.t_apilar_max_s": 8,
+    # las vistas del simulador son fotos antiguas ampliadas: usan las plantillas de esas fotos, no las del laboratorio
+    "vision.plantillas_00": "modelos/sello_00_real.png,modelos/sello_00_sim.png", "vision.plantillas_01": "modelos/sello_01_sim.png",
+    "vision.plantillas_00_digitos": "modelos/sello_00_digitos.png", "vision.plantillas_01_digitos": "modelos/sello_01_digitos.png",
 }
 
 

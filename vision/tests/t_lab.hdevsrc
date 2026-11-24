@@ -1,0 +1,62 @@
+* Capturas reales del laboratorio (img_lab/, 24/11): cada sello debe verse donde está y NO verse donde no está.
+* Listas hechas a ojo sobre las 48 imágenes. Sin patrón la puntuación debe ser baja (hoy 0).
+procedure main()
+dev_update_off ()
+t_ini (T)
+tuple_environment (['VISION_DIR'], V)
+Base := V[0]
+tuple_environment (['VISION_CONFIG'], Ent)
+Ruta := Base + '/config/vision.json'
+if (Ent[0] != '')
+    Ruta := Ent[0]
+endif
+cfg_cargar (Ruta, Base, X, Err)
+t_ok (T, 'config válida', Err == '')
+modelos_cargar (X, M)
+get_dict_tuple (X, 'vision.score_sello_min', Umbral)
+Con00 := ['20261124-090729-001_00', '20261124-090729-001_01', '20261124-090833-002_00', '20261124-090833-002_01', '20261124-090833-002_02', '20261124-090833-002_03', '20261124-090833-002_04', '20261124-090833-002_05', '20261124-091325-014_04', '20261124-091325-014_05', '20261124-091325-014_06', '20261124-091325-014_07', '20261124-091325-014_08', '20261124-091325-014_09', '20261124-094724-001_00', '20261124-094724-001_01', '20261124-094724-001_02', '20261124-094724-001_03', '20261124-094724-001_04', '20261124-094924-002_00', '20261124-094924-002_01']
+Con01 := ['20261124-094924-002_03', '20261124-094924-002_04', '20261124-094924-002_05', '20261124-094924-002_06', '20261124-094924-002_07', '20261124-094924-002_08', '20261124-094924-002_09', '20261124-094924-002_10']
+Nada := ['20261124-090729-001_02', '20261124-090833-002_06', '20261124-090833-002_07', '20261124-090833-002_08', '20261124-090833-002_09', '20261124-090833-002_10', '20261124-090833-002_11', '20261124-090833-002_12', '20261124-090833-002_13', '20261124-090833-002_14', '20261124-090833-002_15', '20261124-090833-002_16', '20261124-090833-002_17', '20261124-090833-002_18', '20261124-091325-014_00', '20261124-091325-014_01', '20261124-091325-014_02', '20261124-091325-014_03']
+list_files (Base + '/img_lab', ['files', 'follow_links'], Ficheros)
+tuple_regexp_select (Ficheros, '/2026[0-9-]*_[0-9]+\\.png$', Sel)
+tuple_sort (Sel, Sel)
+Falsos := 0
+Perdidos := 0
+MaxAusente := 0.0
+MinPresente := 1.0
+for I := 0 to |Sel| - 1 by 1
+    read_image (Imagen, Sel[I])
+    analizar_vista (Imagen, ContS, CajaS, X, M, R)
+    get_dict_tuple (R, 'f00', F00)
+    get_dict_tuple (R, 'f01', F01)
+    tuple_regexp_match (Sel[I], '(2026[0-9-]*_[0-9]+)\\.png$', Nom)
+    tuple_find (Con00, Nom, I0)
+    tuple_find (Con01, Nom, I1)
+    tuple_find (Nada, Nom, IN)
+    if (I0[0] >= 0)
+        MinPresente := min([MinPresente, F00])
+        if (F00 < Umbral or F01 >= Umbral)
+            Perdidos := Perdidos + 1
+            consola ('  MAL ' + Nom + ' f00=' + F00$'.2f' + ' f01=' + F01$'.2f')
+        endif
+    elseif (I1[0] >= 0)
+        MinPresente := min([MinPresente, F01])
+        if (F01 < Umbral or F00 >= Umbral)
+            Perdidos := Perdidos + 1
+            consola ('  MAL ' + Nom + ' f00=' + F00$'.2f' + ' f01=' + F01$'.2f')
+        endif
+    elseif (IN[0] >= 0)
+        MaxAusente := max([MaxAusente, F00, F01])
+        if (F00 >= Umbral or F01 >= Umbral)
+            Falsos := Falsos + 1
+            consola ('  MAL ' + Nom + ' f00=' + F00$'.2f' + ' f01=' + F01$'.2f')
+        endif
+    endif
+endfor
+consola ('  peor puntuación con sello presente: ' + MinPresente$'.2f' + ' | mejor puntuación sin sello: ' + MaxAusente$'.2f')
+t_ok (T, 'sellos presentes encontrados y sin confundir 00 con 01', Perdidos == 0)
+t_ok (T, 'sin falsos positivos donde no hay sello', Falsos == 0)
+t_ok (T, 'sin sello la puntuación es claramente baja (< 0,5)', MaxAusente < 0.5)
+t_fin (T)
+return ()
+end procedure

@@ -31,7 +31,10 @@
     "serie_coinc_min": 5,
     "conf_min": 0.3,
     "plantillas_00": "modelos/sello_00_real.png,modelos/sello_00_sim.png",
-    "plantillas_01": "modelos/sello_01_sim.png"
+    "plantillas_01": "modelos/sello_01_real.png",
+    "plantillas_00_digitos": "modelos/sello_00_digitos_real.png",
+    "plantillas_01_digitos": "modelos/sello_01_digitos_real.png",
+    "peso_digitos": 0.9
   },
   "camara": {
     "modo": "archivo",
