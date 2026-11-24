@@ -8,3 +8,9 @@ Se usan varias plantillas por sello porque las marcas del cajetín varían entre
 puntuaba bien a la vez en la foto real (0,99) y en las simuladas (0,61–0,97). Gana la de más puntuación.
 En `config/vision.json`: `vision.plantillas_00` y `vision.plantillas_01` (rutas separadas por comas).
 Con piezas reales hay que añadir recortes propios (también del «01») y rehacer los umbrales.
+
+## Plantillas del laboratorio (24/11, cámara real en modo gige)
+- `sello_01_real.png`, `sello_01_digitos_real.png`, `sello_00_digitos_real.png`: recortes de `img_lab/` (capturas reales).
+- `sello_*_digitos*.png` solo llevan los dígitos y se usan con peso `vision.peso_digitos` (0,9): detectan el sello con el cajetín cortado.
+- Las plantillas `*_sim` y `sello_*_digitos.png` (de fotos antiguas, borrosas) subían el ruido sin sello a 0,4–0,5: solo se usan en `tests/e2e.py`.
+- Comprobación: `tests/run.sh t_lab` (48 capturas de `img_lab/`, que no está en git).
