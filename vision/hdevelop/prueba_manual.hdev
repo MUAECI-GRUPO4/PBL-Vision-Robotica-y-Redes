@@ -23,9 +23,30 @@
 <l>    log_msg (X, 'ERROR', '', 'no se pudieron cargar los modelos (error ' + Ex[0] + '): ' + Mensaje)</l>
 <l>    return ()</l>
 <l>endtry</l>
-<l>cam_abrir (X, CamOk)</l>
-<l>if (not CamOk)</l>
-<l>    return ()</l>
+<l>get_dict_tuple (X, 'manual.imagenes', Origen)</l>
+<l>if (Origen == '')</l>
+<l>    cam_abrir (X, CamOk)</l>
+<l>    if (not CamOk)</l>
+<l>        return ()</l>
+<l>    endif</l>
+<l>else</l>
+<l>    tuple_regexp_test (Origen, '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)</l>
+<l>    if (not EsAbsoluta)</l>
+<l>        Origen := Carpeta + '/' + Origen</l>
+<l>    endif</l>
+<l>    Lista := []</l>
+<l>    try</l>
+<l>        list_files (Origen, 'files', Todos)</l>
+<l>        tuple_regexp_select (Todos, '[0-9]{8}-[0-9]{6}-[^/\\\\]*[.]png$', Lista)</l>
+<l>        tuple_sort (Lista, Lista)</l>
+<l>    catch (Ex)</l>
+<l>    endtry</l>
+<l>    if (|Lista| == 0)</l>
+<l>        log_msg (X, 'ERROR', '', 'no hay imágenes en ' + Origen)</l>
+<l>        return ()</l>
+<l>    endif</l>
+<l>    set_dict_tuple (X, 's.imagenes', Lista)</l>
+<l>    log_msg (X, 'INFO', '', 'sin cámara: ' + |Lista| + ' imágenes de ' + Origen)</l>
 <l>endif</l>
 <l>get_dict_tuple (X, 'manual.entrada', Entrada)</l>
 <l>if (Entrada == 'ventana')</l>
@@ -78,6 +99,7 @@
 <l>set_dict_tuple (X, 's.n_ids', 0)</l>
 <l>set_dict_tuple (X, 's.ventana_abierta', 0)</l>
 <l>set_dict_tuple (X, 's.guion_i', 0)</l>
+<l>set_dict_tuple (X, 's.imagen_i', 0)</l>
 <l>return ()</l>
 </body>
 <docu id="manual_iniciar">
@@ -141,22 +163,36 @@
 <body>
 <c>* Una captura: imagen en bruto al disco, análisis, acumulado de la pieza y pantalla.</c>
 <l>get_dict_tuple (P, 'id', Id)</l>
-<l>cam_capturar (Imagen, X, Ok)</l>
-<l>if (not Ok)</l>
-<l>    log_msg (X, 'ERROR', Id, 'no se pudo capturar la imagen')</l>
-<l>    return ()</l>
+<l>get_dict_tuple (X, 'manual.imagenes', Origen)</l>
+<l>if (Origen == '')</l>
+<l>    cam_capturar (Imagen, X, Ok)</l>
+<l>    if (not Ok)</l>
+<l>        log_msg (X, 'ERROR', Id, 'no se pudo capturar la imagen')</l>
+<l>        return ()</l>
+<l>    endif</l>
+<l>    get_dict_tuple (X, 'manual.carpeta_capturas', Carpeta)</l>
+<l>    file_exists (Carpeta, Existe)</l>
+<l>    if (not Existe)</l>
+<l>        make_dir (Carpeta)</l>
+<l>    endif</l>
+<l>    Fichero := Carpeta + '/' + Id + '_' + NCaptura$'02d' + '.png'</l>
+<l>    try</l>
+<l>        write_image (Imagen, 'png', 0, Fichero)</l>
+<l>    catch (Ex)</l>
+<l>        log_msg (X, 'WARN', Id, 'no se pudo guardar la captura en bruto (error ' + Ex[0] + ')')</l>
+<l>    endtry</l>
+<l>else</l>
+<c>* imagen ya guardada: no se vuelve a copiar a capturas/</c>
+<l>    get_dict_tuple (X, 's.imagenes', Lista)</l>
+<l>    get_dict_tuple (X, 's.imagen_i', I)</l>
+<l>    Fichero := Lista[I % |Lista|]</l>
+<l>    set_dict_tuple (X, 's.imagen_i', I + 1)</l>
+<l>    read_image (Imagen, Fichero)</l>
+<l>    count_channels (Imagen, Canales)</l>
+<l>    if (Canales == 3)</l>
+<l>        rgb1_to_gray (Imagen, Imagen)</l>
+<l>    endif</l>
 <l>endif</l>
-<l>get_dict_tuple (X, 'manual.carpeta_capturas', Carpeta)</l>
-<l>file_exists (Carpeta, Existe)</l>
-<l>if (not Existe)</l>
-<l>    make_dir (Carpeta)</l>
-<l>endif</l>
-<l>Fichero := Carpeta + '/' + Id + '_' + NCaptura$'02d' + '.png'</l>
-<l>try</l>
-<l>    write_image (Imagen, 'png', 0, Fichero)</l>
-<l>catch (Ex)</l>
-<l>    log_msg (X, 'WARN', Id, 'no se pudo guardar la captura en bruto (error ' + Ex[0] + ')')</l>
-<l>endtry</l>
 <l>analizar_vista (Imagen, ContSellos, CajaSerie, X, M, R)</l>
 <l>pieza_incorporar (P, R)</l>
 <l>pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa)</l>
@@ -171,7 +207,8 @@
 <l>get_dict_tuple (P, 'coinc', ACoinc)</l>
 <l>get_dict_tuple (X, 'vision.score_sello_min', Umbral)</l>
 <l>log_msg (X, 'INFO', Id, 'captura ' + NCaptura + ': 00=' + S0$'.2f' + ' 01=' + S1$'.2f' + ' serie=[' + Serie + '] coinc=' + Coinc + ' conf=' + Conf$'.2f' + ' ' + Ms + ' ms -&gt; ' + Fichero + ' | acumulado: ' + ClaseTxt + ' faltan [' + Faltan + ']')</l>
-<l>Lineas := ['Pieza ' + Id + '  captura ' + NCaptura, 'esta imagen:  00 ' + S0$'.2f' + '   01 ' + S1$'.2f' + '   serie ' + Serie + ' (' + Coinc + ' de 9)', 'acumulado:    00 ' + A00$'.2f' + '   01 ' + A01$'.2f' + '   serie ' + ACoinc + ' de 9', 'resultado de momento: ' + ClaseTxt, 'faltan: ' + Faltan + '     (umbral sellos ' + Umbral$'.2f' + ')']</l>
+<l>tuple_regexp_match (Fichero, '[^/\\\\]+$', Nombre)</l>
+<l>Lineas := ['Pieza ' + Id + '  captura ' + NCaptura + '  ' + Nombre, 'esta imagen:  00 ' + S0$'.2f' + '   01 ' + S1$'.2f' + '   serie ' + Serie + ' (' + Coinc + ' de 9)', 'acumulado:    00 ' + A00$'.2f' + '   01 ' + A01$'.2f' + '   serie ' + ACoinc + ' de 9', 'resultado de momento: ' + ClaseTxt, 'faltan: ' + Faltan + '     (umbral sellos ' + Umbral$'.2f' + ')']</l>
 <l>ui_mostrar (Imagen, ContSellos, CajaSerie, X, Lineas)</l>
 <l>return ()</l>
 </body>
@@ -545,7 +582,7 @@
 <l>Spec := ['red.rol s', 'red.host s', 'red.puerto n 1 65535', 'red.t_conexion_s n 0.1 600', 'red.t_resp_s n 0.05 60', 'red.reintentos n 0 20', 'red.backoff_min_s n 0.05 60', 'red.backoff_max_s n 0.05 600', 'red.reconexion_max_s n 0 86400', 'red.hb_periodo_s n 0.1 600', 'red.max_linea n 256 1000000']</l>
 <l>Spec := [Spec, 'tiempos.poll_s n 0.02 10', 'tiempos.edad_max_ms n 10 600000', 'tiempos.t_giro_max_s n 0.5 600', 'tiempos.t_apilar_max_s n 0.5 600', 'tiempos.t_pieza_max_s n 5 86400', 'tiempos.t_ocupado_s n 0.5 120', 'tiempos.tol_angulo_deg n 0 90']</l>
 <l>Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantillas_00 s', 'vision.plantillas_01 s', 'vision.plantillas_00_digitos s', 'vision.plantillas_01_digitos s', 'vision.peso_digitos n 0.1 1']</l>
-<l>Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20', 'camara.descartar_frames n 0 20', 'manual.entrada s', 'manual.guion s', 'manual.carpeta_capturas s']</l>
+<l>Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20', 'camara.descartar_frames n 0 20', 'manual.entrada s', 'manual.guion s', 'manual.carpeta_capturas s', 'manual.imagenes s']</l>
 <l>Spec := [Spec, 'imagenes.carpeta s', 'imagenes.ancho_px n 64 4096', 'imagenes.calidad n 1 100', 'imagenes.max n 1 100000']</l>
 <l>Spec := [Spec, 'log.carpeta s', 'log.nivel s', 'log.consola n 0 1', 'ejecucion.max_piezas n 0 1000000', 'ejecucion.visualizar n 0 1', 'ejecucion.pausa_vista_s n 0 60']</l>
 <l>Error := ''</l>
