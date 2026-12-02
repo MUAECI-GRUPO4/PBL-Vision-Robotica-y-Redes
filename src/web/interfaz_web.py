@@ -22,6 +22,7 @@ import functools
 import json
 import logging
 import os
+import socketserver
 import threading
 import time
 from collections import deque
@@ -223,10 +224,24 @@ class ManejadorWeb(SimpleHTTPRequestHandler):
         pass
 
 
+class ServidorHTTP(ThreadingHTTPServer):
+    """ThreadingHTTPServer sin la búsqueda DNS inversa del arranque.
+
+    HTTPServer.server_bind() llama a socket.getfqdn(), que en redes de planta sin DNS
+    puede bloquear el arranque varios segundos o indefinidamente. El nombre no se usa.
+    """
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
+
 def crear_servidor(monitor, bind, puerto):
     """Crea el servidor HTTP (sin arrancarlo). Lanza OSError si el puerto está ocupado."""
     clase = type("Manejador", (ManejadorWeb,), {"monitor": monitor})
     manejador = functools.partial(clase, directory=DIR_INTERFAZ)
-    httpd = ThreadingHTTPServer((bind, puerto), manejador)
+    httpd = ServidorHTTP((bind, puerto), manejador)
     httpd.daemon_threads = True
     return httpd
