@@ -158,7 +158,10 @@ export function crearPinza(THREE) {
     g.add(tubo(THREE, [[0.05, -0.03 + i * 0.015, 0.1], [0.11, -0.05 + i * 0.02, 0.12], [0.1, -0.03 + i * 0.02, 0.07], [0.05, 0, 0.06]], 0.0045, 0x111214));
   }
   g.add(tubo(THREE, [[0.05, 0.04, 0.09], [0.12, 0.07, 0.11], [0.14, 0.04, 0.05], [0.055, 0.02, 0.07]], 0.007, 0xd9d6c8));
-  g.add(tubo(THREE, [[-0.06, -0.05, 0.08], [-0.16, -0.09, 0.05], [-0.2, 0.0, 0.0], [-0.3, 0.02, -0.12]], 0.018, 0x4a4f55));
+  const anclaTubo = new THREE.Object3D();
+  anclaTubo.position.set(-0.06, -0.05, 0.08);
+  g.add(anclaTubo);
+  g.userData.anclaTubo = anclaTubo;
   g.add(tubo(THREE, [[-0.05, -0.02, 0.07], [-0.11, -0.06, 0.1], [-0.08, -0.07, 0.15], [-0.05, -0.03, 0.18]], 0.005, 0x15171a));
 
   const pinza2 = new THREE.Object3D();
@@ -188,6 +191,87 @@ function textoINALI(THREE) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+export function crearManguera(THREE, escena, anclaA, anclaB, { radio = 0.017, segmentos = 22, holgura = 1.2, color = 0x4a4f55 } = {}) {
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  anclaA.getWorldPosition(a);
+  anclaB.getWorldPosition(b);
+  const largo = Math.max(0.4, a.distanceTo(b) * holgura);
+  const paso = largo / segmentos;
+  const p = [];
+  const previa = [];
+  for (let i = 0; i <= segmentos; i++) {
+    const q = a.clone().lerp(b, i / segmentos);
+    q.z -= Math.sin(Math.PI * i / segmentos) * 0.15;
+    p.push(q);
+    previa.push(q.clone());
+  }
+  const material = mat(THREE, color, { roughness: 0.75, metalness: 0.1 });
+  const geo = new THREE.CylinderGeometry(radio, radio, 1, 8);
+  const tramos = [];
+  for (let i = 0; i < segmentos; i++) {
+    const m = new THREE.Mesh(geo, material);
+    m.castShadow = true;
+    escena.add(m);
+    tramos.push(m);
+  }
+  const eje = new THREE.Vector3(0, 1, 0);
+  const dir = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const rozamiento = 0.985;
+  const subpasos = 2;
+  const g = -9.8;
+
+  function actualizar(dt) {
+    dt = Math.min(dt, 1 / 30) / subpasos;
+    anclaA.getWorldPosition(a);
+    anclaB.getWorldPosition(b);
+    for (let s = 0; s < subpasos; s++) {
+      for (let i = 1; i < segmentos; i++) {
+        v.copy(p[i]).sub(previa[i]).multiplyScalar(rozamiento);
+        previa[i].copy(p[i]);
+        p[i].add(v);
+        p[i].z += g * dt * dt;
+      }
+      p[0].copy(a);
+      p[segmentos].copy(b);
+      for (let it = 0; it < 10; it++) {
+        for (let i = 0; i < segmentos; i++) {
+          dir.copy(p[i + 1]).sub(p[i]);
+          const d = dir.length() || 1e-6;
+          const k = (d - paso) / d;
+          const wa = i === 0 ? 0 : 0.5;
+          const wb = i === segmentos - 1 ? 0 : 0.5;
+          const total = wa + wb;
+          if (!total) continue;
+          p[i].addScaledVector(dir, k * wa / total);
+          p[i + 1].addScaledVector(dir, -k * wb / total);
+        }
+        for (let i = 0; i < segmentos - 1; i++) {
+          dir.copy(p[i + 2]).sub(p[i]);
+          const d = dir.length() || 1e-6;
+          const minimo = paso * 1.75;
+          if (d < minimo && i > 0 && i + 2 < segmentos) {
+            const k = (minimo - d) / d * 0.08;
+            p[i].addScaledVector(dir, -k);
+            p[i + 2].addScaledVector(dir, k);
+          }
+        }
+        for (let i = 1; i < segmentos; i++) if (p[i].z < radio) p[i].z = radio;
+      }
+    }
+    for (let i = 0; i < segmentos; i++) {
+      dir.copy(p[i + 1]).sub(p[i]);
+      const d = dir.length() || 1e-6;
+      tramos[i].position.copy(p[i]).addScaledVector(dir, 0.5);
+      tramos[i].scale.set(1, d * 1.04, 1);
+      tramos[i].quaternion.setFromUnitVectors(eje, dir.multiplyScalar(1 / d));
+    }
+  }
+  actualizar(0);
+  return { actualizar };
 }
 
 export function accesoriosRobot(THREE, robot) {

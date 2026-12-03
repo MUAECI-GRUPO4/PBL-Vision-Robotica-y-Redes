@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import URDFLoader from './vendor/urdf-loader/URDFLoader.js';
 import { construirEscena } from './escena.js';
-import { crearPieza, crearPinza, accesoriosRobot, DISCO_ALTO } from './piezas.js';
+import { crearPieza, crearPinza, crearManguera, accesoriosRobot, DISCO_ALTO } from './piezas.js';
 
 let depurar = false;
 const pendientes = [];
@@ -215,6 +215,14 @@ new URDFLoader().load('./kr16/kr16_2.urdf', r => {
   if (r.links.tool0) r.links.tool0.add(pinza);
   pinza.userData.punta.add(piezaMano);
   pinzaRobot = pinza;
+  scene.updateMatrixWorld(true);
+  if (r.links.link_3) {
+    const anclaB = new THREE.Object3D();
+    anclaB.position.set(-0.2, -0.1, 0.05);
+    r.links.link_3.add(anclaB);
+    scene.updateMatrixWorld(true);
+    manguera = crearManguera(THREE, scene, pinza.userData.anclaTubo, anclaB);
+  }
   accesoriosRobot(THREE, r);
   estado.ejesActual.forEach((g, i) => aplicar(i, g));
 }, undefined, e => {
@@ -242,6 +250,7 @@ renderer.render(scene, camera);
 
 let ultimoFrame = performance.now();
 let pinzaRobot = null;
+let manguera = null;
 let apertura = 0;
 renderer.setAnimationLoop(ahora => {
   const dtp = Math.min((ahora - ultimoFrame) / 1000, 0.1);
@@ -255,6 +264,10 @@ renderer.setAnimationLoop(ahora => {
   for (let i = 0; i < 6; i++) {
     estado.ejesActual[i] = estado.ejesDesde[i] + (estado.ejesObjetivo[i] - estado.ejesDesde[i]) * f;
     aplicar(i, estado.ejesActual[i]);
+  }
+  if (manguera) {
+    scene.updateMatrixWorld(true);
+    manguera.actualizar(dtp);
   }
   controls.update();
   renderer.render(scene, camera);
