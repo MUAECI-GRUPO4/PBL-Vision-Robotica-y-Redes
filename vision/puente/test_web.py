@@ -99,7 +99,7 @@ def main():
               and [e["angulo"] for e in imgs] == [15.0 * i for i in range(24)])
         check("SSE: enlace HALCON a true", any(e["t"] == "enlace" and e["halcon"] for e in ev))
         ejes = [e for e in ev if e["t"] == "ejes" and e["a"]]
-        check("SSE: ejes con velocidades (°/s, % y m/s del controlador)", any(e.get("v") and len(e["v"]) == 6 and e.get("vp") and isinstance(e.get("tcp"), float) for e in ev if e["t"] == "ejes"))
+        check("SSE: ejes con velocidades (°/s, m/s y override del controlador)", any(e.get("v") and len(e["v"]) == 6 and e.get("ov") == 100 and isinstance(e.get("tcp"), float) for e in ev if e["t"] == "ejes"))
         check("SSE: ejes reales de 6 valores y se mueven", len(ejes) > 3 and all(len(e["a"]) == 6 for e in ejes)
               and len({tuple(e["a"]) for e in ejes}) > 3)
         check("SSE: fases con estado_g4", any(e["t"] == "fase" and e["estado_g4"] == 1 for e in ev))
@@ -193,7 +193,38 @@ def main():
         texto = ficheros[0].read_text(encoding="utf-8") if ficheros else ""
         check("--depurar: un fichero de registro con KVP crudo, VCP, HTTP y navegador",
               len(ficheros) == 1 and all(k in texto for k in (" inicio ", " kvp LEER ESTADO_G4 =", "<< {", " http ", " cliente ", "prueba-navegador", " telemetria ")))
-        check("--depurar: lee $AXIS_ACT y las velocidades", "$AXIS_ACT" in texto and "$VEL_AXIS_ACT" in texto)
+        check("--depurar: lee $AXIS_ACT y las velocidades", "$AXIS_ACT" in texto and "$VEL_ACT" in texto and "$OV_PRO" in texto)
+    finally:
+        for p in procs:
+            p.terminate()
+    pc, local = tmp / "pc_imagenes", tmp / "local_imagenes"
+    pc.mkdir()
+    (pc / "pieza_00.jpg").write_bytes(b"\xff\xd8\xff\xe0JFIFremoto")
+    (pc / "secreto.txt").write_text("no")
+    pi, kp4, pp4, wp4 = libre(), libre(), libre(), libre()
+    procs = [subprocess.Popen([sys.executable, str(AQUI / "servidor_imagenes.py"), "--carpeta", str(pc), "--puerto", str(pi), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL),
+             subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp4)], stdout=subprocess.DEVNULL)]
+    time.sleep(0.5)
+    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp4),
+                                   "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp4), "--web-puerto", str(wp4), "--web-host", "127.0.0.1",
+                                   "--imagenes", str(local), "--imagenes-url", f"http://127.0.0.1:{pi}", "--config", str(cfg),
+                                   "--halcon-ip", "10.9.9.9"], stdout=subprocess.DEVNULL))
+    time.sleep(1.2)
+    try:
+        st, tipo, cuerpo = get(pi, "/pieza_00.jpg")
+        check("servidor_imagenes: sirve el JPEG", st == 200 and cuerpo.endswith(b"remoto"))
+        check("servidor_imagenes: 404 en .txt, carpeta y rutas", all(get(pi, r)[0] == 404 for r in ("/secreto.txt", "/", "/..%2fpuente_kvp.py", "/../hub.py", "/nada.jpg")))
+        st, tipo, cuerpo = get(wp4, "/img/pieza_00.jpg")
+        check("puente remoto: /img trae el JPEG del PC y lo guarda en local", st == 200 and cuerpo.endswith(b"remoto") and (local / "pieza_00.jpg").is_file())
+        check("puente remoto: imagen inexistente = 404", get(wp4, "/img/nada.jpg")[0] == 404)
+        s4 = socket.create_connection(("127.0.0.1", pp4), timeout=3)
+        s4.sendall(b'{"t":"hello","seq":1,"ts":"x","v":1}\n')
+        s4.settimeout(2)
+        try:
+            resp = s4.recv(100)
+        except OSError:
+            resp = b""
+        check("--halcon-ip: una IP no permitida se queda sin respuesta", resp == b"")
     finally:
         for p in procs:
             p.terminate()

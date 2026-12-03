@@ -86,7 +86,7 @@ def robot_g4(t_pick, t_giro, t_apilar, fase_c_cero):
             put("ESTADO_G4", 0)            # cambio pedido: avisar del fin de la fase C
 
 
-HOME = [0.0, -90.0, 90.0, 0.0, 0.0, 0.0]
+HOME = [0.0, -90.0, 90.0, 0.0, 90.0, 0.0]
 EJES = list(HOME)
 POSES = {"pick": [104.7, -67.9, 76.9, 0.0, 81.0], "camara": [112.5, -66.8, 66.8, 0.0, 0.0],
          "ok": [-125.9, -60.9, 92.2, 0.0, 58.6], "nok": [-138.7, -60.9, 92.3, 0.0, 58.6]}
@@ -130,17 +130,12 @@ def axis_act():
     return "{E6AXIS: " + a + ", E1 0.0000, E2 0.0000, E3 0.0000, E4 0.0000, E5 0.0000, E6 0.0000}"
 
 
-def vel_axis_act():
-    with lock:
-        return "{E6AXIS: " + ", ".join(f"A{i + 1} {abs(v) / 45.0 * 100:.1f}" for i, v in enumerate(VEL)) + "}"
-
-
 def vel_act():
     with lock:
         return f"{max(abs(v) for v in VEL) / 45.0 * 0.5:.3f}"
 
 
-SISTEMA = {"$AXIS_ACT": axis_act, "$VEL_AXIS_ACT": vel_axis_act, "$VEL_ACT": vel_act}
+SISTEMA = {"$AXIS_ACT": axis_act, "$VEL_ACT": vel_act, "$OV_PRO": lambda: "100"}
 
 
 class H(socketserver.BaseRequestHandler):

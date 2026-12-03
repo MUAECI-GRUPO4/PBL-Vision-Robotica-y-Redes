@@ -34,7 +34,7 @@ function iniciarDepuracion() {
   }, 10000);
 }
 
-const HOME = [0, -90, 90, 0, 0, 0];
+const HOME = [0, -90, 90, 0, 90, 0];
 const NOMBRES_EJES = ['joint_a1', 'joint_a2', 'joint_a3', 'joint_a4', 'joint_a5', 'joint_a6'];
 const MAX_VISTAS = 24;
 const MAX_EVENTOS = 200;
@@ -296,7 +296,8 @@ function mostrarVelocidades(ev) {
     el.velOut[i].textContent = vp ? `${Number(vp[i]).toFixed(0)} %` : v ? `${Math.abs(v[i]).toFixed(0)} °/s` : '— °/s';
   }
   const tcp = ev && typeof ev.tcp === 'number' ? ev.tcp : null;
-  el.velTcp.textContent = tcp === null ? (v ? `${Math.max(...v.map(Math.abs)).toFixed(0)} °/s (eje más rápido)` : '—') : `${tcp.toFixed(2)} m/s`;
+  const ov = ev && typeof ev.ov === 'number' ? ` · override ${ev.ov} %` : '';
+  el.velTcp.textContent = tcp === null ? (v ? `${Math.max(...v.map(Math.abs)).toFixed(0)} °/s (eje más rápido)${ov}` : '—') : `${tcp.toFixed(2)} m/s${ov}`;
 }
 
 let ultimaMuestra = 0;

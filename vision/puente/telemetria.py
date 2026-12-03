@@ -2,7 +2,7 @@
 
 Nunca ordena nada y nunca debe estorbar al camino HALCON-robot: lee poco (8 Hz los ejes, 2 Hz las velocidades), y si el robot
 no contesta espera antes de reintentar. La página mueve el modelo SOLO con estos datos: ángulos de $AXIS_ACT y velocidades
-(°/s calculadas entre dos lecturas, % de $VEL_AXIS_ACT y m/s de $VEL_ACT del propio controlador). $AXIS_ACT es una estructura KRL, p. ej. `{E6AXIS: A1 0.0, A2 -90.0, A3 90.0, A4 0.0, A5 0.0, A6 0.0, E1 0.0, ...}`;
+(°/s calculadas entre dos lecturas, m/s de $VEL_ACT y override de $OV_PRO del propio controlador). $AXIS_ACT es una estructura KRL, p. ej. `{E6AXIS: A1 0.0, A2 -90.0, A3 90.0, A4 0.0, A5 0.0, A6 0.0, E1 0.0, ...}`;
 su formato real en el KRC4 está por verificar (5_probar_ejes.bat).
 """
 import re
@@ -48,18 +48,34 @@ class Telemetria(threading.Thread):
         self.fallos_vel = 0
         self.vp = None
         self.tcp = None
+        self.ov = None
+        self.usar_vp = True
+        self.fallos_vp = 0
 
     def leer_velocidades(self):
-        """% por eje ($VEL_AXIS_ACT) y m/s del TCP ($VEL_ACT) del controlador; None si no se pueden leer (sin reintentar a cada vuelta)."""
-        vp = tcp = None
+        """m/s del TCP ($VEL_ACT) y override ($OV_PRO), que el KRC4 sí da; $VEL_AXIS_ACT (% por eje) el KRC4 real lo RECHAZA, se
+        prueba y se deja si falla 3 veces. Sin reintentar a cada vuelta si no se lee nada."""
+        tcp = ov = None
         try:
-            vp = leer_seis(self.kvp.leer("$VEL_AXIS_ACT"))
             tcp = float(NUM.search(self.kvp.leer("$VEL_ACT")).group())
         except (KvpError, ValueError, AttributeError):
             pass
-        self.vp, self.tcp = vp, tcp
-        depuracion.reg("telemetria", f"velocidades del controlador: vp={vp} tcp={tcp}")
-        if vp is None and tcp is None:
+        try:
+            ov = int(float(NUM.search(self.kvp.leer("$OV_PRO")).group()))
+        except (KvpError, ValueError, AttributeError):
+            pass
+        if self.usar_vp:
+            try:
+                self.vp = leer_seis(self.kvp.leer("$VEL_AXIS_ACT"))
+            except KvpError:
+                self.vp = None
+                self.fallos_vp += 1
+                if self.fallos_vp >= 3:
+                    self.usar_vp = False
+                    depuracion.reg("telemetria", "$VEL_AXIS_ACT rechazado por el controlador: se deja de pedir")
+        self.tcp, self.ov = tcp, ov
+        depuracion.reg("telemetria", f"velocidades del controlador: tcp={tcp} ov={ov} vp={self.vp}")
+        if tcp is None and ov is None:
             self.fallos_vel += 1
             if self.fallos_vel >= 3:
                 self.proximo_vel = time.monotonic() + self.espera_ejes
@@ -105,7 +121,7 @@ class Telemetria(threading.Thread):
                     if self.ciclos % 4 == 0 and time.monotonic() >= self.proximo_vel:
                         self.leer_velocidades()
                     self.ciclos += 1
-                    extra = {"v": self.grados_por_segundo(ejes), "vp": self.vp, "tcp": self.tcp}
+                    extra = {"v": self.grados_por_segundo(ejes), "vp": self.vp, "tcp": self.tcp, "ov": self.ov}
                 else:
                     self.previa = None
                 self.hub.robot(True, ejes if ejes is not None else self.hub.ejes, estado_g4, fase, extra)

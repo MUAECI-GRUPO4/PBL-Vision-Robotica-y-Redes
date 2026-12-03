@@ -242,6 +242,9 @@ def ips_lan():
 
 class Manejador(socketserver.StreamRequestHandler):
     def handle(self):
+        if self.server.permitidas and self.client_address[0] not in self.server.permitidas:
+            log(f"conexión rechazada de {self.client_address[0]} (no está en --halcon-ip)")
+            return
         log(f"HALCON conectado desde {self.client_address}")
         hub = self.server.hub
         if hub:
@@ -301,6 +304,8 @@ def main():
     p.add_argument("--web-puerto", type=int, default=8081, help="página web informativa (solo lectura); 0 = sin web")
     p.add_argument("--web-host", default="0.0.0.0", help="dirección donde escucha la web (0.0.0.0 = toda la red)")
     p.add_argument("--imagenes", default=None, help="carpeta de imágenes de HALCON (def. ../halcon/imagenes)")
+    p.add_argument("--imagenes-url", default=None, help="HALCON en OTRO equipo: URL de su servidor_imagenes.py (p. ej. http://192.168.1.50:8082)")
+    p.add_argument("--halcon-ip", default="", help="solo acepta HALCON desde estas IP (comas); obligatorio de facto con --host distinto de 127.0.0.1")
     p.add_argument("--depurar", action="store_true", help="registro temporal de depuración en --log-dir (KVP crudo, latencias, HTTP, errores del navegador)")
     p.add_argument("--log-dir", default=None, help="carpeta de los registros (def. ../logs)")
     p.add_argument("--config", default=None, help="vision.json de HALCON, para leer disco.* (def. ../halcon/config/vision.json)")
@@ -313,12 +318,17 @@ def main():
     kvp = Kvp(a.kvp_host, a.kvp_puerto)
     srv.puente = Puente(kvp) if a.modo == "v" else PuenteG4(kvp, a.grados_fijos, a.var_clase)
     srv.hub = None
+    srv.permitidas = {i.strip() for i in a.halcon_ip.split(",") if i.strip()}
+    if a.host != "127.0.0.1" and not srv.permitidas:
+        log(f"AVISO: el puerto de HALCON ({a.host}:{a.puerto}) acepta ordenes al robot de cualquier equipo de la red; usar --halcon-ip")
+    elif srv.permitidas:
+        log("HALCON solo se acepta desde " + ", ".join(sorted(srv.permitidas)))
     if a.web_puerto:
         imagenes = Path(a.imagenes) if a.imagenes else primera_existente(AQUI.parent / "halcon" / "imagenes", AQUI.parent / "imagenes")
         config = Path(a.config) if a.config else primera_existente(AQUI.parent / "halcon" / "config" / "vision.json", AQUI.parent / "config" / "vision.json")
         disco, paso = leer_disco(config)
         hub = Hub(disco, paso, depurar=depuracion.activo())
-        servidor_web, motivo = web.arrancar(a.web_host, a.web_puerto, hub, AQUI / "web", imagenes)
+        servidor_web, motivo = web.arrancar(a.web_host, a.web_puerto, hub, AQUI / "web", imagenes, a.imagenes_url)
         if servidor_web is None:
             log(f"web: no arranca en {a.web_host}:{a.web_puerto} ({motivo}); el puente sigue sin página")
         else:
