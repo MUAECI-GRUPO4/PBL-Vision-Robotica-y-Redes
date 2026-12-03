@@ -1,9 +1,9 @@
 export function construirEscena(THREE, scene) {
   const ANCLAS = {
     recogida: new THREE.Vector3(1.14, -0.30, 0.80),
-    camara: new THREE.Vector3(1.60, -0.60, 1.30),
-    pilaOK: new THREE.Vector3(-1.20, -0.07, 0.02),
-    pilaNOK: new THREE.Vector3(-1.20, -0.33, 0.02)
+    camara: new THREE.Vector3(1.50, -0.50, 1.30),
+    pilaOK: new THREE.Vector3(-1.17, -0.07, 0.41),
+    pilaNOK: new THREE.Vector3(-1.17, -0.33, 0.41)
   };
 
   const matChapa = new THREE.MeshStandardMaterial({ color: 0xe9e7df, roughness: 0.45, metalness: 0.15 });
@@ -111,7 +111,7 @@ export function construirEscena(THREE, scene) {
 
   function crearJaula() {
     const g = etiquetar(new THREE.Group(), 'jaula', 'Jaula de seguridad');
-    const X0 = -2.0, X1 = 3.1, Y0 = -2.3, Y1 = 2.9, H = 2.0;
+    const X0 = -1.9, X1 = 2.6, Y0 = -2.1, Y1 = 2.4, H = 2.0;
     const matMarco = new THREE.MeshStandardMaterial({ color: 0xd5d8db, roughness: 0.4, metalness: 0.6 });
     const matZocalo = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.5, metalness: 0.4 });
 
@@ -255,7 +255,7 @@ export function construirEscena(THREE, scene) {
 
   function crearTorno() {
     const g = etiquetar(new THREE.Group(), 'torno', 'Torno / Centro de mecanizado');
-    g.position.set(0.3, 1.95, 0);
+    g.position.set(0.3, 1.75, 0);
 
     poner(g, caja(1.56, 0.65, 0.14, matNegro), 0, 0.10, 0.07);
 
@@ -370,7 +370,8 @@ export function construirEscena(THREE, scene) {
     base.receiveShadow = true;
     g.add(base);
 
-    poner(g, caja(0.50, 0.50, 0.02, matGris), 0.35, 0, 0.01);
+    poner(g, caja(0.42, 0.52, 0.40, matChapa), 0.33, 0, 0.20);
+    poner(g, caja(0.42, 0.52, 0.01, matGris), 0.33, 0, 0.405);
     poner(g, caja(0.20, 0.55, 0.70, matChapa), 0, 0, 0.90);
 
     const rotularX = (texto, y, z) => {
@@ -433,7 +434,7 @@ export function construirEscena(THREE, scene) {
 
   function crearArmarioControl() {
     const g = etiquetar(new THREE.Group(), 'armario_control', 'Armario de control');
-    g.position.set(2.2, -2.0, 0);
+    g.position.set(1.75, -1.75, 0);
     g.rotation.z = Math.PI / 2;
 
     poner(g, caja(0.60, 0.62, 1.50, matNegro), 0, 0, 0.75);
@@ -489,7 +490,7 @@ export function construirEscena(THREE, scene) {
 
   function crearArmarioKuka() {
     const g = etiquetar(new THREE.Group(), 'armario_kuka', 'Armario KUKA');
-    g.position.set(2.85, -1.95, 0);
+    g.position.set(2.3, -1.8, 0);
     g.rotation.z = Math.PI;
     const matNaranja = new THREE.MeshStandardMaterial({ color: 0xe8641b, roughness: 0.42, metalness: 0.15 });
     poner(g, caja(0.5, 0.5, 1.0, matNaranja), 0, 0, 0.50);
@@ -502,7 +503,7 @@ export function construirEscena(THREE, scene) {
 
   function crearCamara() {
     const g = etiquetar(new THREE.Group(), 'camara', 'Cámara y panel de luz');
-    g.position.set(1.05, -0.6, 0);
+    g.position.set(0.5, -0.5, 0);
 
     poner(g, caja(0.05, 0.05, 1.42, matAlum), 1.90, 0, 0.71);
     poner(g, caja(0.18, 0.18, 0.02, matAlum), 1.90, 0, 0.01);
@@ -577,11 +578,11 @@ export function construirEscena(THREE, scene) {
 
   function crearCablesSuelo() {
     const g = etiquetar(new THREE.Group(), 'cables_suelo', 'Cables de suelo');
-    g.add(crearCable([[-0.35, -0.18, 0.03], [0.4, -0.9, 0.015], [1.4, -1.5, 0.015], [2.1, -1.75, 0.03]], 0.012, 0x181a1d));
-    g.add(crearCable([[-0.32, -0.26, 0.03], [0.5, -1.0, 0.014], [1.5, -1.6, 0.014], [2.2, -1.85, 0.03]], 0.010, 0x2e8b57));
+    g.add(crearCable([[-0.35, -0.18, 0.03], [0.3, -0.9, 0.015], [1.0, -1.4, 0.015], [1.5, -1.7, 0.03]], 0.012, 0x181a1d));
+    g.add(crearCable([[-0.32, -0.26, 0.03], [0.4, -1.0, 0.014], [1.1, -1.5, 0.014], [1.6, -1.8, 0.03]], 0.010, 0x2e8b57));
     g.add(crearCable([[-0.38, -0.05, 0.03], [-0.75, -0.1, 0.015], [-1.1, -0.15, 0.015], [-1.32, -0.2, 0.03]], 0.013, 0x181a1d));
-    g.add(crearCable([[2.9, -1.6, 0.02], [3.0, -1.2, 0.014], [2.98, -0.85, 0.014], [2.97, -0.62, 0.02]], 0.010, 0x1b6ca8));
-    g.add(crearCable([[-0.10, 0.35, 0.02], [0.0, 0.9, 0.014], [0.2, 1.3, 0.014], [0.3, 1.55, 0.02]], 0.011, 0x181a1d));
+    g.add(crearCable([[2.4, -1.5, 0.02], [2.5, -1.1, 0.014], [2.45, -0.8, 0.014], [2.4, -0.52, 0.02]], 0.010, 0x1b6ca8));
+    g.add(crearCable([[-0.10, 0.35, 0.02], [0.0, 0.8, 0.014], [0.2, 1.1, 0.014], [0.3, 1.35, 0.02]], 0.011, 0x181a1d));
     return g;
   }
 
