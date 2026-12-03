@@ -10,7 +10,7 @@ Aquí solo van los **scripts**: las claves privadas y los certificados generados
 | `generar_ca.sh` | C1 | Crea la CA propia (ECDSA P-256, 10 años) |
 | `generar_nodo.sh` | C1 | Emite el certificado de un nodo con su SAN y su uso (`serverAuth` o `clientAuth`) |
 | `generar_todo.sh` | C2 | Emite los certificados del servidor y de las dos pasarelas |
-| `tls_comun.py` | C3 | Contextos TLS mutuos reutilizables para el servidor y las pasarelas |
+| `tls_comun.py` | C3 | TLS mutuo reutilizable para el servidor y las pasarelas |
 | `generar_pruebas.sh` | C4 | Certificados inválidos para las pruebas de rechazo (CA ajena, caducado, autofirmado, nombre incorrecto) |
 
 ## Uso
@@ -89,6 +89,44 @@ Sigue la sección `[tls]` de [`config/ejemplo.ini`](../../config/ejemplo.ini): c
 - La IP real del servidor se añade al SAN con `SAN_SERVIDOR_EXTRA` cuando esté fijada (las pasarelas conectan a esa IP y la verifican). Las pasarelas no necesitan IP en su SAN: el servidor comprueba su nombre DNS.
 - El servidor comprobará el SAN del cliente según el puerto: en el 5001 solo acepta `pasarela-v`; en el 5002, solo `pasarela-r`.
 - Hasta el hito H3 los conductos van en claro (acuerdo del reparto); después basta con apuntar la configuración a los certificados.
+
+## Módulo TLS para los nodos (C3): `tls_comun.py`
+
+Solo biblioteca estándar (`ssl`), Python 3.7 o superior. Las rutas salen de la sección `[tls]` de la configuración (R5).
+
+```python
+from src.pki import tls_comun
+
+# Servidor intermedio: un contexto; el nombre esperado del cliente depende del puerto
+ctx = tls_comun.contexto_servidor(**tls_comun.rutas_desde_config(cfg))
+tls = tls_comun.aceptar(conn, ctx, "pasarela-v.pbl1.local")   # puerto 5001 (5002: pasarela-r)
+
+# Pasarela (cliente)
+ctx = tls_comun.contexto_cliente(**tls_comun.rutas_desde_config(cfg))
+tls = tls_comun.conectar(host, 5001, ctx, "servidor.pbl1.local")
+
+tls_comun.info(tls)   # para la web: version, suite, par_san, par_caduca, par_dias_restantes, handshake_ms
+```
+
+**Integración mínima en el servidor y las pasarelas** (una línea en su `_envolver()`; todo sale de `[tls]` y `[server]`):
+
+```python
+# servidor intermedio: el conducto (y por tanto qué pasarela se espera) se deduce del puerto local
+return tls_comun.envolver_servidor(self.cfg, sock)
+# pasarela: comprueba en el servidor el nombre [tls] server_name (por defecto servidor.pbl1.local)
+return tls_comun.envolver_cliente(self.cfg, sock)
+```
+
+En el servidor, un cliente rechazado lanza `ssl.SSLError` (hereda de `OSError`): hay que cerrar esa conexión y seguir aceptando.
+Claves opcionales en `[tls]`: `min_version` (1.3), `peer_vision`, `peer_robot` y `server_name`.
+
+| Función | Qué hace |
+|---|---|
+| `envolver_servidor(cfg, sock)` / `envolver_cliente(cfg, sock)` | Todo en un paso, leyendo la configuración; el contexto se crea una vez |
+| `contexto_servidor` / `contexto_cliente` | TLS ≥ 1.3 por defecto (`min_version = 1.2` en `[tls]` si hiciera falta), `CERT_REQUIRED`, solo la CA del grupo, certificado propio |
+| `aceptar(sock, ctx, nombre)` | Handshake del servidor y comprobación del SAN del cliente para ese conducto; si no coincide lanza `IdentidadIncorrecta` y cierra |
+| `conectar(host, puerto, ctx, nombre)` | TCP + handshake del cliente; verifica cadena, caducidad, EKU y nombre del servidor |
+| `info(tls)` | Versión, suite, certificado del otro extremo, caducidad y duración del handshake en ms (R4) |
 
 ## Reglas
 
