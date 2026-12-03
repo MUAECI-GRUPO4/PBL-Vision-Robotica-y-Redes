@@ -18,5 +18,6 @@ robot KUKA ─KukaVarProxy─ pasarela-R ══TLS══╝
 | `src/pki` | scripts de la CA propia y de los certificados (sin claves privadas) |
 | `src/sims` | simuladores de visión y de robot |
 | `deploy/` | servicios (systemd o Compose) |
+| `vision/` | proyecto de Visión: programa HALCON, puente HALCON–KRC4 (`vision/puente`) con la web 3D de la celda, simuladores, tests y script de la demo (`vision/tools/preparar_demo.py`); ver `vision/docs/ESTADO.md` |
 
 Normas de Git en [`CONTRIBUTING.md`](CONTRIBUTING.md).
