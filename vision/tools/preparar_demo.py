@@ -54,7 +54,9 @@ pause
     "5_probar_ejes.bat": r"""@echo off
 rem Lee $AXIS_ACT (los 6 ejes) del KRC4 a traves de KukaVarProxy. Debe imprimir 6 numeros en grados.
 call "%~dp0ip.bat"
-"%~dp0python\python.exe" "%~dp0puente\probar_ejes.py" %IP%
+if not exist "%~dp0logs" mkdir "%~dp0logs"
+"%~dp0python\python.exe" "%~dp0puente\probar_ejes.py" %IP% > "%~dp0logs\probar_ejes.txt" 2>&1
+type "%~dp0logs\probar_ejes.txt"
 pause
 """,
     "ip.bat": r"""@echo off
@@ -64,7 +66,7 @@ if exist "%~dp0ip_krc4.txt" (set /p IP=<"%~dp0ip_krc4.txt") else (set /p IP=IP d
     "puente.bat": r"""@echo off
 rem Puente HALCON - KukaVarProxy, modo G4PBL2 (sin variable de clase: apilar en standby). Dejar la ventana abierta.
 call "%~dp0ip.bat"
-"%~dp0python\python.exe" "%~dp0puente\puente_kvp.py" --modo g4pbl2 --kvp-host %IP% --var-clase "" --web-puerto 8081
+"%~dp0python\python.exe" "%~dp0puente\puente_kvp.py" --modo g4pbl2 --kvp-host %IP% --var-clase "" --web-puerto 8081 --depurar --log-dir "%~dp0logs"
 pause
 """,
 }
@@ -83,6 +85,10 @@ Requisito: HALCON 26.05 con licencia en el PC (hdevelop.exe).
 Pagina web del proceso (solo lectura): http://localhost:8081 (la abre 1_DEMO). Desde otro equipo o el movil de la misma red:
 http://<IP de este PC>:8081 (la ventana del puente la imprime). La primera vez Windows pregunta si permite python.exe en la
 red: aceptar en red privada. Muestra el robot 3D (modelo aproximado KR 16-2), las fotos de HALCON, el disco armandose y el estado.
+
+REGISTROS TEMPORALES DE PRUEBA (para analizar y mejorar): logs\\puente_<fecha>.log (el puente los escribe solo: KVP crudo,
+latencias, mensajes de HALCON, peticiones web y errores del navegador) y logs\\probar_ejes.txt. Tras la prueba, llevar la
+carpeta logs\\ y halcon\\logs.
 
 Resultados: halcon\\logs (registro), halcon\\imagenes (vistas y <pieza>_disco.jpg).
 Camara: halcon\\config\\vision.json (camara.modo gige; si no abre, ajustar camara.dispositivo).

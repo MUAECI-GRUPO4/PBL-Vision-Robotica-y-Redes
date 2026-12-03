@@ -10,6 +10,8 @@ import threading
 from collections import deque
 from datetime import datetime
 
+import depuracion
+
 MAX_SUSCRIPTORES = 20
 FICHERO = re.compile(r"^[A-Za-z0-9_.-]+\.jpg$")
 FASES_G4 = {0: "LIBRE", 1: "EN_POSICION", 2: "MOVIENDO", 3: "APILANDO", 4: "APILANDO"}
@@ -33,7 +35,7 @@ def url_img(ruta):
 
 
 class Hub:
-    def __init__(self, disco=None, grados_paso=15.0, max_eventos=200):
+    def __init__(self, disco=None, grados_paso=15.0, max_eventos=200, depurar=False):
         self.lock = threading.Lock()
         self.subs = set()
         self.enlace = {"halcon": False, "robot": False}
@@ -47,13 +49,14 @@ class Hub:
         self.eventos = deque(maxlen=max_eventos)
         self.disco = disco
         self.grados_paso = grados_paso
+        self.depurar = depurar
 
     def _snapshot(self):
         return {"t": "snapshot", "enlace": dict(self.enlace), "fase": self.fase, "ciclo": self.ciclo,
                 "angulo": self.angulo, "estado_g4": self.estado_g4, "ejes": self.ejes, "vel": self.vel,
                 "pieza": None if self.pieza is None else {**self.pieza, "vistas": list(self.pieza["vistas"])},
                 "ultimas": list(self.ultimas), "kpi": dict(self.kpi), "eventos": list(self.eventos),
-                "disco": self.disco, "grados_paso": self.grados_paso}
+                "disco": self.disco, "grados_paso": self.grados_paso, "depurar": self.depurar}
 
     def snapshot(self):
         with self.lock:
@@ -66,6 +69,7 @@ class Hub:
                 return None
             q = queue.Queue(maxsize=200)
             self.subs.add(q)
+            depuracion.reg("web", f"navegador suscrito ({len(self.subs)} en total)")
             return q, self._snapshot()
 
     def suscriptores(self):
@@ -75,6 +79,7 @@ class Hub:
     def baja(self, q):
         with self.lock:
             self.subs.discard(q)
+            depuracion.reg("web", f"navegador dado de baja ({len(self.subs)} en total)")
 
     def _publicar(self, ev):
         for q in self.subs:
@@ -95,6 +100,7 @@ class Hub:
 
     def _cambiar_enlace(self, clave, valor):
         if self.enlace[clave] != valor:
+            depuracion.reg("web", f"enlace {clave} = {valor}")
             self.enlace[clave] = valor
             self._publicar({"t": "enlace", **self.enlace})
 

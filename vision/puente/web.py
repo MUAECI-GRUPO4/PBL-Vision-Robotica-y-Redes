@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import depuracion
 from hub import FICHERO
 
 TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -27,8 +28,24 @@ class Manejador(BaseHTTPRequestHandler):
     timeout = 30          # un cliente que no lee durante 30 s se suelta (también al escribir)
     server_version = "puente-web"
 
-    def log_message(self, *_):
-        pass
+    def log_message(self, formato, *args):
+        if depuracion.activo():
+            depuracion.reg("http", f"{self.client_address[0]} {formato % args}")
+
+    def do_POST(self):
+        """Solo con --depurar y solo /api/clientlog: el navegador manda sus errores al registro. Nada más escribe."""
+        srv = self.server
+        try:
+            n = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            n = -1
+        if not srv.depurar or urlsplit(self.path).path != "/api/clientlog" or not 0 < n <= 4096 or srv.posts >= 2000:
+            return self.send_error(501)
+        srv.posts += 1
+        depuracion.reg("cliente", f"{self.client_address[0]} " + self.rfile.read(n).decode("utf-8", errors="replace"))
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def responder(self, codigo, tipo, datos, cache="no-cache"):
         self.send_response(codigo)
@@ -83,6 +100,8 @@ class Manejador(BaseHTTPRequestHandler):
         if sub is None:
             return self.error(503, "demasiados clientes")
         q, snap = sub
+        inicio = time.monotonic()
+        depuracion.reg("web", f"SSE abierto por {self.client_address[0]}")
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -106,6 +125,7 @@ class Manejador(BaseHTTPRequestHandler):
             pass
         finally:
             self.server.hub.baja(q)
+            depuracion.reg("web", f"SSE cerrado ({self.client_address[0]}, {time.monotonic() - inicio:.0f} s)")
 
 
 class WebServidor(ThreadingHTTPServer):
@@ -115,6 +135,8 @@ class WebServidor(ThreadingHTTPServer):
     def __init__(self, direccion, hub, raiz, imagenes):
         super().__init__(direccion, Manejador)
         self.hub = hub
+        self.depurar = depuracion.activo()
+        self.posts = 0
         self.raiz = Path(raiz).resolve()
         self.imagenes = Path(imagenes).resolve()
 

@@ -18,6 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import depuracion
 import web
 from hub import Hub
 from kvp import Kvp, KvpError
@@ -35,6 +36,7 @@ def ts():
 
 def log(txt):
     print(f"{ts()} {txt}", flush=True)
+    depuracion.reg("puente", txt)
 
 
 class Puente:
@@ -292,8 +294,14 @@ def main():
     p.add_argument("--web-puerto", type=int, default=8081, help="página web informativa (solo lectura); 0 = sin web")
     p.add_argument("--web-host", default="0.0.0.0", help="dirección donde escucha la web (0.0.0.0 = toda la red)")
     p.add_argument("--imagenes", default=None, help="carpeta de imágenes de HALCON (def. ../halcon/imagenes)")
+    p.add_argument("--depurar", action="store_true", help="registro temporal de depuración en --log-dir (KVP crudo, latencias, HTTP, errores del navegador)")
+    p.add_argument("--log-dir", default=None, help="carpeta de los registros (def. ../logs)")
     p.add_argument("--config", default=None, help="vision.json de HALCON, para leer disco.* (def. ../halcon/config/vision.json)")
     a = p.parse_args()
+    if a.depurar:
+        ruta_log = depuracion.activar(Path(a.log_dir) if a.log_dir else AQUI.parent / "logs", " ".join(sys.argv[1:]))
+        if ruta_log:
+            print(f"depuración: registro en {ruta_log}", flush=True)
     srv = Servidor((a.host, a.puerto), Manejador)
     kvp = Kvp(a.kvp_host, a.kvp_puerto)
     srv.puente = Puente(kvp) if a.modo == "v" else PuenteG4(kvp, a.grados_fijos, a.var_clase)
@@ -302,7 +310,7 @@ def main():
         imagenes = Path(a.imagenes) if a.imagenes else primera_existente(AQUI.parent / "halcon" / "imagenes", AQUI.parent / "imagenes")
         config = Path(a.config) if a.config else primera_existente(AQUI.parent / "halcon" / "config" / "vision.json", AQUI.parent / "config" / "vision.json")
         disco, paso = leer_disco(config)
-        hub = Hub(disco, paso)
+        hub = Hub(disco, paso, depurar=depuracion.activo())
         servidor_web, motivo = web.arrancar(a.web_host, a.web_puerto, hub, AQUI / "web", imagenes)
         if servidor_web is None:
             log(f"web: no arranca en {a.web_host}:{a.web_puerto} ({motivo}); el puente sigue sin página")

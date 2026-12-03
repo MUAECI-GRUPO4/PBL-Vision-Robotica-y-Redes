@@ -4,6 +4,36 @@ import URDFLoader from './vendor/urdf-loader/URDFLoader.js';
 import { construirEscena } from './escena.js';
 import { crearPieza, crearPinza, accesoriosRobot, DISCO_ALTO } from './piezas.js';
 
+let depurar = false;
+const pendientes = [];
+const cuenta = { frames: 0, ejes: 0, sseError: 0 };
+
+function logCliente(txt) {
+  if (!depurar) {
+    if (pendientes.length < 50) pendientes.push(String(txt));
+    return;
+  }
+  fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: String(txt).slice(0, 3500), keepalive: true }).catch(() => {});
+}
+window.addEventListener('error', e => logCliente(`error: ${e.message} (${e.filename}:${e.lineno})`));
+window.addEventListener('unhandledrejection', e => logCliente(`promesa rechazada: ${e.reason}`));
+const consolaError = console.error;
+console.error = (...a) => { logCliente('console.error: ' + a.join(' ')); consolaError.apply(console, a); };
+
+function iniciarDepuracion() {
+  if (depurar) return;
+  depurar = true;
+  const gl = renderer.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  logCliente(`navegador: ${navigator.userAgent} · ventana ${innerWidth}x${innerHeight}@${devicePixelRatio} · WebGL2=${renderer.capabilities.isWebGL2} · GPU=${ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'desconocida'}`);
+  pendientes.splice(0).forEach(logCliente);
+  setInterval(() => {
+    logCliente(`10 s: ${(cuenta.frames / 10).toFixed(0)} fps · ${(cuenta.ejes / 10).toFixed(1)} eventos de ejes/s · errores SSE ${cuenta.sseError} · sinEjes=${estado.sinEjes} · ejes=${estado.ejesActual.map(g => g.toFixed(1))} · robot3D=${robot ? 'cargado' : 'NO cargado'}`);
+    cuenta.frames = 0;
+    cuenta.ejes = 0;
+  }, 10000);
+}
+
 const HOME = [0, -90, 90, 0, 0, 0];
 const NOMBRES_EJES = ['joint_a1', 'joint_a2', 'joint_a3', 'joint_a4', 'joint_a5', 'joint_a6'];
 const MAX_VISTAS = 24;
@@ -187,6 +217,7 @@ new URDFLoader().load('./kr16/kr16_2.urdf', r => {
   accesoriosRobot(THREE, r);
   estado.ejesActual.forEach((g, i) => aplicar(i, g));
 }, undefined, e => {
+  logCliente('Error cargando el URDF: ' + e);
   el.errUrdf.textContent = 'Error cargando el URDF: ' + e;
   el.errUrdf.classList.remove('oculto');
 });
@@ -214,6 +245,7 @@ let apertura = 0;
 renderer.setAnimationLoop(ahora => {
   const dtp = Math.min((ahora - ultimoFrame) / 1000, 0.1);
   ultimoFrame = ahora;
+  cuenta.frames++;
   if (pinzaRobot) {
     apertura += ((piezaMano.visible ? 1 : 0) - apertura) * (1 - Math.exp(-dtp * 5));
     pinzaRobot.userData.abrir(apertura);
@@ -535,6 +567,7 @@ function manejarEvento(ev) {
 
   switch (ev.t) {
     case 'snapshot': {
+      if (ev.depurar) iniciarDepuracion();
       estado.disco = ev.disco || null;
       estado.gradosPaso = ev.grados_paso || 15;
       actualizarEnlace(ev.enlace);
@@ -569,6 +602,7 @@ function manejarEvento(ev) {
       actualizarEnlace(ev);
       break;
     case 'ejes':
+      cuenta.ejes++;
       actualizarEjes(ev.a, ev);
       break;
     case 'fase':
@@ -764,6 +798,8 @@ if (params.get('mock') === '1') {
     }
   };
   es.onerror = () => {
+    cuenta.sseError++;
+    logCliente('SSE: error de conexión (el navegador reintenta)');
     el.avisoConexion.classList.remove('oculto');
     marcarBadge(el.badgeHalcon, null);
     marcarBadge(el.badgeRobot, null);

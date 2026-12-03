@@ -9,6 +9,9 @@ Todo número big-endian; los valores viajan como texto ASCII ("TRUE", "7", "30.0
 import socket
 import struct
 import threading
+import time
+
+import depuracion
 
 
 class KvpError(Exception):
@@ -46,6 +49,7 @@ class Kvp:
         if valor is not None:
             vb = str(valor).encode("ascii")
             cuerpo += struct.pack(">H", len(vb)) + vb
+        t0 = time.monotonic()
         with self.lock:
             try:
                 if self.sock is None:
@@ -57,14 +61,19 @@ class Kvp:
                 resp = self._leer(self.sock, n)
             except OSError as e:
                 self.cerrar()
+                depuracion.kvp_error(nombre, e)
                 raise KvpError(f"{nombre}: {e}")
             if rid != self.id or len(resp) < 6:
                 self.cerrar()
+                depuracion.kvp_error(nombre, f"respuesta incoherente {resp!r}")
                 raise KvpError(f"{nombre}: respuesta incoherente")
         ln = struct.unpack(">H", resp[1:3])[0]
         if resp[-1] != 1:
+            depuracion.kvp_error(nombre, f"rechazado, bytes crudos {resp!r}")
             raise KvpError(f"{nombre}: KVP lo rechazó (¿nombre o tipo?)")
-        return resp[3:3 + ln].decode("ascii")
+        valor_resp = resp[3:3 + ln].decode("ascii", errors="replace")
+        depuracion.kvp(nombre, modo, valor, valor_resp, (time.monotonic() - t0) * 1000)
+        return valor_resp
 
     def leer(self, nombre):
         return self._pedir(0, nombre)

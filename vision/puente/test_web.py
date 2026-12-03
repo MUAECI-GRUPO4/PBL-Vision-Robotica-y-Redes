@@ -168,6 +168,35 @@ def main():
     finally:
         for p in procs:
             p.terminate()
+    pp3, kp3, wp3 = libre(), libre(), libre()
+    logs = tmp / "logs"
+    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp3)], stdout=subprocess.DEVNULL)]
+    time.sleep(0.5)
+    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp3),
+                                   "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp3), "--web-puerto", str(wp3), "--web-host", "127.0.0.1",
+                                   "--imagenes", str(imagenes), "--config", str(cfg), "--depurar", "--log-dir", str(logs)], stdout=subprocess.DEVNULL))
+    time.sleep(1.5)
+    try:
+        s = socket.create_connection(("127.0.0.1", pp3), timeout=5)
+        f = s.makefile("rwb")
+        f.write(b'{"t":"hello","seq":1,"ts":"x","v":1}\n')
+        f.flush()
+        f.readline()
+        c = http.client.HTTPConnection("127.0.0.1", wp3, timeout=5)
+        c.request("POST", "/api/clientlog", body=b"prueba-navegador", headers={"Content-Type": "text/plain"})
+        check("--depurar: POST /api/clientlog aceptado", c.getresponse().status == 204)
+        c.close()
+        check("--depurar: POST a otra ruta rechazado", get(wp3, "/", "POST")[0] in (405, 501))
+        check("--depurar: el snapshot avisa al navegador", json.loads(get(wp3, "/api/estado")[2]).get("depurar") is True)
+        time.sleep(1.5)
+        ficheros = list(logs.glob("puente_*.log"))
+        texto = ficheros[0].read_text(encoding="utf-8") if ficheros else ""
+        check("--depurar: un fichero de registro con KVP crudo, VCP, HTTP y navegador",
+              len(ficheros) == 1 and all(k in texto for k in (" inicio ", " kvp LEER ESTADO_G4 =", "<< {", " http ", " cliente ", "prueba-navegador", " telemetria ")))
+        check("--depurar: lee $AXIS_ACT y las velocidades", "$AXIS_ACT" in texto and "$VEL_AXIS_ACT" in texto)
+    finally:
+        for p in procs:
+            p.terminate()
     print("RESULTADO:", "FALLOS " + str(len(fallos)) if fallos else "todo PASS")
     sys.exit(1 if fallos else 0)
 

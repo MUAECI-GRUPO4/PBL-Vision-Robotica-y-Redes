@@ -9,6 +9,7 @@ import re
 import threading
 import time
 
+import depuracion
 from hub import FASES_G4
 from kvp import KvpError
 
@@ -40,6 +41,8 @@ class Telemetria(threading.Thread):
         self.fallos_ejes = 0
         self.proximo_ejes = 0.0
         self.previa = None
+        self.vueltas = 0
+        self.t_resumen = time.monotonic()
         self.ciclos = 0
         self.proximo_vel = 0.0
         self.fallos_vel = 0
@@ -55,6 +58,7 @@ class Telemetria(threading.Thread):
         except (KvpError, ValueError, AttributeError):
             pass
         self.vp, self.tcp = vp, tcp
+        depuracion.reg("telemetria", f"velocidades del controlador: vp={vp} tcp={tcp}")
         if vp is None and tcp is None:
             self.fallos_vel += 1
             if self.fallos_vel >= 3:
@@ -89,6 +93,7 @@ class Telemetria(threading.Thread):
                     except KvpError:
                         pass
                     if ejes is None:
+                        depuracion.reg("telemetria", "$AXIS_ACT no se pudo interpretar (ver línea kvp anterior)")
                         self.fallos_ejes += 1
                         if self.fallos_ejes >= 3:
                             self.proximo_ejes = time.monotonic() + self.espera_ejes
@@ -104,10 +109,16 @@ class Telemetria(threading.Thread):
                 else:
                     self.previa = None
                 self.hub.robot(True, ejes if ejes is not None else self.hub.ejes, estado_g4, fase, extra)
+                self.vueltas += 1
+                if depuracion.activo() and time.monotonic() - self.t_resumen >= 5.0:
+                    depuracion.reg("telemetria", f"{self.vueltas / (time.monotonic() - self.t_resumen):.1f} vueltas/s · fase={fase} g4={estado_g4} · ejes={ejes} · {extra}")
+                    self.vueltas, self.t_resumen = 0, time.monotonic()
                 time.sleep(self.periodo)
-            except (KvpError, ValueError):
+            except (KvpError, ValueError) as e:
+                depuracion.reg("telemetria", f"sin enlace con el robot: {e}")
                 self.hub.robot(False)
                 time.sleep(self.espera_error)
             except Exception as e:
                 print(f"telemetría: {e!r}", flush=True)
+                depuracion.reg("telemetria", f"excepción {e!r}")
                 time.sleep(self.espera_error)
