@@ -9,7 +9,9 @@ Uso:  python3 puente_kvp.py --kvp-host 192.168.0.10
 HALCON (rol cliente por defecto) conecta a 127.0.0.1:5600.
 """
 import argparse
+import base64
 import json
+import os
 import socket
 import socketserver
 import sys
@@ -20,12 +22,13 @@ from pathlib import Path
 
 import depuracion
 import web
-from hub import Hub
+from hub import FICHERO, Hub
 from kvp import Kvp, KvpError
 from telemetria import Telemetria
 
 AQUI = Path(__file__).resolve().parent
 MAX_LINEA = 8192
+MAX_IMG = 8 * 1024 * 1024
 FASES = {0: "LIBRE", 1: "EN_POSICION", 2: "MOVIENDO", 3: "APILANDO", 9: "ERROR"}
 CLASES = {0, 1, 2, 3, 4, 9}
 
@@ -264,7 +267,31 @@ class Manejador(socketserver.StreamRequestHandler):
                 hub.halcon(-1)
         log("HALCON desconectado")
 
+    def imagen_recibida(self, linea):
+        """img_push del PC de HALCON (--recibir-imagenes): guarda el JPEG en la carpeta de imagenes. Solo nombre simple .jpg, <= 8 MB, cabecera JPEG."""
+        try:
+            msg = json.loads(linea.decode("ascii"))
+            nombre = msg["nombre"]
+            datos = base64.b64decode(msg["b64"], validate=True)
+            if not FICHERO.match(nombre) or nombre.split(".")[0].upper() in web.RESERVADOS or len(datos) > MAX_IMG or not datos.startswith(b"\xff\xd8"):
+                raise ValueError("imagen no valida")
+            destino = self.server.imagenes / nombre
+            self.server.imagenes.mkdir(parents=True, exist_ok=True)
+            tmp = destino.with_name(nombre + ".part")
+            tmp.write_bytes(datos)
+            os.replace(tmp, destino)
+            log(f"imagen recibida {nombre} ({len(datos) // 1024} KB)")
+            r = {"t": "ack", "nombre": nombre}
+        except (ValueError, KeyError, TypeError, OSError) as e:
+            log(f"img_push rechazado: {e}")
+            r = {"t": "nak", "motivo": "imagen"}
+        self.request.sendall((json.dumps(r) + "\n").encode("utf-8"))
+
     def linea(self, linea):
+        if getattr(self.server, "recibir", False) and linea.startswith(b'{"t": "img_push"'):
+            if len(linea) > MAX_IMG * 4 // 3 + 512:
+                return log("img_push demasiado grande descartado")
+            return self.imagen_recibida(linea)
         if len(linea) > MAX_LINEA:
             return log(f"línea de {len(linea)} bytes descartada")
         try:
@@ -305,6 +332,7 @@ def main():
     p.add_argument("--web-host", default="0.0.0.0", help="dirección donde escucha la web (0.0.0.0 = toda la red)")
     p.add_argument("--imagenes", default=None, help="carpeta de imágenes de HALCON (def. ../halcon/imagenes)")
     p.add_argument("--imagenes-url", default=None, help="HALCON en OTRO equipo: URL de su servidor_imagenes.py (p. ej. http://192.168.1.50:8082)")
+    p.add_argument("--recibir-imagenes", action="store_true", help="HALCON en OTRO equipo: acepta sus JPEG por el mismo puerto (enviar_imagenes.py) y los guarda en --imagenes")
     p.add_argument("--halcon-ip", default="", help="solo acepta HALCON desde estas IP (comas); obligatorio de facto con --host distinto de 127.0.0.1")
     p.add_argument("--depurar", action="store_true", help="registro temporal de depuración en --log-dir (KVP crudo, latencias, HTTP, errores del navegador)")
     p.add_argument("--log-dir", default=None, help="carpeta de los registros (def. ../logs)")
@@ -323,12 +351,16 @@ def main():
         log(f"AVISO: el puerto de HALCON ({a.host}:{a.puerto}) acepta ordenes al robot de cualquier equipo de la red; usar --halcon-ip")
     elif srv.permitidas:
         log("HALCON solo se acepta desde " + ", ".join(sorted(srv.permitidas)))
+    imagenes = Path(a.imagenes) if a.imagenes else primera_existente(AQUI.parent / "halcon" / "imagenes", AQUI.parent / "imagenes")
+    if a.recibir_imagenes and not srv.permitidas:
+        raise SystemExit("--recibir-imagenes exige --halcon-ip (solo esa IP puede escribir imagenes)")
+    srv.recibir = a.recibir_imagenes
+    srv.imagenes = imagenes.resolve()
     if a.web_puerto:
-        imagenes = Path(a.imagenes) if a.imagenes else primera_existente(AQUI.parent / "halcon" / "imagenes", AQUI.parent / "imagenes")
         config = Path(a.config) if a.config else primera_existente(AQUI.parent / "halcon" / "config" / "vision.json", AQUI.parent / "config" / "vision.json")
         disco, paso = leer_disco(config)
         hub = Hub(disco, paso, depurar=depuracion.activo())
-        servidor_web, motivo = web.arrancar(a.web_host, a.web_puerto, hub, AQUI / "web", imagenes, a.imagenes_url)
+        servidor_web, motivo = web.arrancar(a.web_host, a.web_puerto, hub, AQUI / "web", imagenes, a.imagenes_url, esperar_imagen=a.recibir_imagenes)
         if servidor_web is None:
             log(f"web: no arranca en {a.web_host}:{a.web_puerto} ({motivo}); el puente sigue sin página")
         else:

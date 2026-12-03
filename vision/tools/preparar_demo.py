@@ -64,7 +64,7 @@ rem HALCON en ESTE PC; el puente y la pagina web estan en el portatil (alli: too
 rem Hace falta ip_portatil.txt (una linea con la IP del portatil) o la pregunta. Arranca antes el puente en el portatil.
 set "RAIZ=%~dp0"
 if exist "%RAIZ%ip_portatil.txt" (set /p IPP=<"%RAIZ%ip_portatil.txt") else (set /p IPP=IP del portatil: )
-start "Imagenes para el portatil" "%RAIZ%python\python.exe" "%RAIZ%puente\servidor_imagenes.py" --carpeta "%RAIZ%halcon\imagenes" --permitir %IPP%
+start "Imagenes al portatil" "%RAIZ%python\python.exe" "%RAIZ%puente\enviar_imagenes.py" --destino %IPP%:5600 --carpeta "%RAIZ%halcon\imagenes"
 powershell -NoProfile -Command "$p='%RAIZ%halcon\config\'; $t=[IO.File]::ReadAllText($p+'vision.json') -replace '127\.0\.0\.1','%IPP%'; [IO.File]::WriteAllText($p+'vision_remoto.json',$t,(New-Object Text.UTF8Encoding $false))"
 set "VISION_DIR=%RAIZ%halcon"
 set "VISION_CONFIG=%RAIZ%halcon\config\vision_remoto.json"
@@ -95,7 +95,7 @@ Requisito: HALCON 26.05 con licencia en el PC (hdevelop.exe).
 
 6_PC_HALCON_con_puente_en_portatil.bat   HALCON aqui y el puente + la pagina web en el portatil: primero en el portatil
                                tools/puente_portatil.sh <IP de este PC>; despues este .bat (pide la IP del portatil o lee ip_portatil.txt).
-                               Este PC sirve sus imagenes al portatil por el puerto 8082 (solo a esa IP); el portatil abre http://localhost:8081.
+                               Este PC manda sus imagenes al portatil por el puerto 5600 (el mismo que HALCON; no hay que abrir nada en el cortafuegos); el portatil abre http://localhost:8081.
 
 Pagina web del proceso (solo lectura): http://localhost:8081 (la abre 1_DEMO). Desde otro equipo o el movil de la misma red:
 http://<IP de este PC>:8081 (la ventana del puente la imprime). La primera vez Windows pregunta si permite python.exe en la

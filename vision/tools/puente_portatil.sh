@@ -9,6 +9,6 @@ CACHE="${CACHE:-$HOME/claude/pbl_vision_final_imagenes_pc}"
 exec python3 "$RAIZ/puente/puente_kvp.py" --modo g4pbl2 --var-clase "" \
   --host 0.0.0.0 --halcon-ip "$PC" \
   --kvp-host "$KRC" \
-  --imagenes "$CACHE" --imagenes-url "http://$PC:8082" \
+  --imagenes "$CACHE" --recibir-imagenes \
   --config "$RAIZ/config/vision.json" \
   --web-puerto 8081 --depurar --log-dir "$RAIZ/logs"

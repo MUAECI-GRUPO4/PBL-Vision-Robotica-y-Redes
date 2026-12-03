@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prueba de la página web del puente: eventos SSE, /img, rutas peligrosas y que el puente no dependa de la web. Sale 1 si algo falla."""
 import http.client
+import base64
 import json
 import socket
 import subprocess
@@ -225,6 +226,32 @@ def main():
         except OSError:
             resp = b""
         check("--halcon-ip: una IP no permitida se queda sin respuesta", resp == b"")
+    finally:
+        for p in procs:
+            p.terminate()
+    pc2, local2 = tmp / "pc2", tmp / "local2"
+    pc2.mkdir()
+    kp5, pp5, wp5 = libre(), libre(), libre()
+    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp5)], stdout=subprocess.DEVNULL)]
+    time.sleep(0.5)
+    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp5),
+                                   "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp5), "--web-puerto", str(wp5), "--web-host", "127.0.0.1",
+                                   "--imagenes", str(local2), "--config", str(cfg), "--halcon-ip", "127.0.0.1", "--recibir-imagenes"], stdout=subprocess.DEVNULL))
+    time.sleep(1.2)
+    procs.append(subprocess.Popen([sys.executable, str(AQUI / "enviar_imagenes.py"), "--destino", f"127.0.0.1:{pp5}", "--carpeta", str(pc2)], stdout=subprocess.DEVNULL))
+    time.sleep(0.8)
+    try:
+        (pc2 / "pieza_07.jpg").write_bytes(b"\xff\xd8\xff\xe0JFIF" + bytes(range(256)) * 300)
+        st, tipo, cuerpo = get(wp5, "/img/pieza_07.jpg")
+        check("imagenes por el puerto de HALCON: el JPEG del PC llega y la web lo sirve (espera a que llegue)", st == 200 and len(cuerpo) > 70000 and (local2 / "pieza_07.jpg").is_file())
+        s5 = socket.create_connection(("127.0.0.1", pp5), timeout=3)
+        s5.settimeout(3)
+        malos = []
+        for nombre, datos in (("../x.jpg", b"\xff\xd8x"), ("a.jpg", b"no es jpeg"), ("CON.jpg", b"\xff\xd8x")):
+            s5.sendall((json.dumps({"t": "img_push", "nombre": nombre, "b64": base64.b64encode(datos).decode()}) + "\n").encode())
+            malos.append(b"nak" in s5.recv(200))
+        check("img_push: nombre con ruta, no JPEG y nombre reservado se rechazan", all(malos) and not (tmp / "x.jpg").exists() and not (local2 / "a.jpg").exists())
+        check("img_push: la web da 404 a una imagen que nunca llega", get(wp5, "/img/nunca.jpg")[0] == 404)
     finally:
         for p in procs:
             p.terminate()
