@@ -2,8 +2,8 @@ export function construirEscena(THREE, scene) {
   const ANCLAS = {
     recogida: new THREE.Vector3(1.14, -0.30, 0.80),
     camara: new THREE.Vector3(1.60, -0.60, 1.30),
-    pilaOK: new THREE.Vector3(0.15, 0.95, 0.565),
-    pilaNOK: new THREE.Vector3(-0.50, 0.95, 0.565)
+    pilaOK: new THREE.Vector3(-1.20, -0.07, 0.02),
+    pilaNOK: new THREE.Vector3(-1.20, -0.33, 0.02)
   };
 
   const matChapa = new THREE.MeshStandardMaterial({ color: 0xe9e7df, roughness: 0.45, metalness: 0.15 });
@@ -370,6 +370,7 @@ export function construirEscena(THREE, scene) {
     base.receiveShadow = true;
     g.add(base);
 
+    poner(g, caja(0.50, 0.50, 0.02, matGris), 0.35, 0, 0.01);
     poner(g, caja(0.20, 0.55, 0.70, matChapa), 0, 0, 0.90);
 
     const rotularX = (texto, y, z) => {
@@ -596,7 +597,6 @@ export function construirEscena(THREE, scene) {
     crearArmarioControl(),
     crearArmarioKuka(),
     crearCamara(),
-    crearCajasAmarillas(),
     crearCablesSuelo()
   ];
 
