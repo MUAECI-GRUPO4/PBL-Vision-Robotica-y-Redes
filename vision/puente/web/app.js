@@ -209,6 +209,7 @@ new URDFLoader().load('./kr16/kr16_2.urdf', r => {
     }
   });
   Object.values(r.joints).forEach(j => { j.ignoreLimits = true; });
+  r.rotation.z = Math.PI / 2;
   scene.add(r);
   const pinza = crearPinza(THREE);
   if (r.links.tool0) r.links.tool0.add(pinza);
@@ -696,7 +697,7 @@ function iniciarMock(rapido) {
     piezaId = `20261203-1400${String(ciclo).padStart(2, '0')}-${String(ciclo).padStart(3, '0')}`;
     faseMock = 'CAM';
     manejarEvento({ t: 'fase', fase: 'EN_POSICION', ciclo, angulo: 0, estado_g4: 0 });
-    manejarEvento({ t: 'ejes', a: [18, -72, 82, 0, 80, 0] });
+    manejarEvento({ t: 'ejes', a: [108, -72, 82, 0, 80, 0] });
     setTimeout(() => {
       manejarEvento({ t: 'fase', fase: 'EN_POSICION', ciclo, angulo: 0, estado_g4: 1 });
       manejarEvento({ t: 'pieza_ini', pieza: piezaId, ciclo, ts: new Date().toISOString() });
@@ -712,7 +713,7 @@ function iniciarMock(rapido) {
       const f00 = paso === 4 ? 0.96 : 0.05;
       const f01 = esOk && paso === 14 ? 0.94 : 0.04;
       const coinc = paso >= 8 ? Math.min(9, paso - 5) : 0;
-      manejarEvento({ t: 'ejes', a: [18, -72, 82, 0, 80, angulo] });
+      manejarEvento({ t: 'ejes', a: [108, -72, 82, 0, 80, angulo] });
       manejarEvento({
         t: 'imagen',
         pieza: piezaId,
