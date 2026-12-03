@@ -1,7 +1,7 @@
 export function construirEscena(THREE, scene) {
   const ANCLAS = {
     recogida: new THREE.Vector3(1.14, -0.30, 0.80),
-    camara: new THREE.Vector3(1.58, -0.60, 1.30),
+    camara: new THREE.Vector3(1.45, -0.60, 1.30),
     pilaOK: new THREE.Vector3(-0.943, -0.682, 0.41),
     pilaNOK: new THREE.Vector3(-0.768, -0.874, 0.41)
   };
@@ -111,7 +111,7 @@ export function construirEscena(THREE, scene) {
 
   function crearJaula() {
     const g = etiquetar(new THREE.Group(), 'jaula', 'Jaula de seguridad');
-    const X0 = -1.9, X1 = 2.1, Y0 = -2.1, Y1 = 2.4, H = 2.0;
+    const X0 = -1.9, X1 = 2.2, Y0 = -2.1, Y1 = 2.4, H = 2.0;
     const matMarco = new THREE.MeshStandardMaterial({ color: 0xd5d8db, roughness: 0.4, metalness: 0.6 });
     const matZocalo = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.5, metalness: 0.4 });
 
@@ -504,7 +504,7 @@ export function construirEscena(THREE, scene) {
 
   function crearCamara() {
     const g = etiquetar(new THREE.Group(), 'camara', 'Cámara y panel de luz');
-    g.position.set(0.15, -0.6, 0);
+    g.position.set(0.25, -0.6, 0);
 
     poner(g, caja(0.05, 0.05, 1.42, matAlum), 1.90, 0, 0.71);
     poner(g, caja(0.18, 0.18, 0.02, matAlum), 1.90, 0, 0.01);
@@ -582,7 +582,7 @@ export function construirEscena(THREE, scene) {
     g.add(crearCable([[-0.35, -0.18, 0.03], [0.3, -0.9, 0.015], [1.0, -1.4, 0.015], [1.5, -1.7, 0.03]], 0.012, 0x181a1d));
     g.add(crearCable([[-0.32, -0.26, 0.03], [0.4, -1.0, 0.014], [1.1, -1.5, 0.014], [1.6, -1.8, 0.03]], 0.010, 0x2e8b57));
     g.add(crearCable([[-0.3, -0.25, 0.03], [-0.55, -0.55, 0.015], [-0.8, -0.8, 0.015], [-0.95, -0.9, 0.03]], 0.013, 0x181a1d));
-    g.add(crearCable([[1.9, -1.5, 0.02], [2.0, -1.1, 0.014], [2.04, -0.8, 0.014], [2.04, -0.62, 0.02]], 0.010, 0x1b6ca8));
+    g.add(crearCable([[1.9, -1.5, 0.02], [2.05, -1.1, 0.014], [2.14, -0.8, 0.014], [2.14, -0.62, 0.02]], 0.010, 0x1b6ca8));
     g.add(crearCable([[-0.10, 0.35, 0.02], [0.0, 0.8, 0.014], [0.2, 1.1, 0.014], [0.3, 1.35, 0.02]], 0.011, 0x181a1d));
     return g;
   }
