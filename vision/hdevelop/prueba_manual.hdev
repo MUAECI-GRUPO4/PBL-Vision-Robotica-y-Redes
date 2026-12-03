@@ -1627,6 +1627,49 @@
 </parameters>
 </docu>
 </procedure>
+<procedure name="modelo_sello">
+<interface>
+<io>
+<par name="Plantilla" base_type="iconic" dimension="0"/>
+</io>
+<ic>
+<par name="EscMin" base_type="ctrl" dimension="0"/>
+<par name="EscMax" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Modelo" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Modelo de forma solo con las ranuras del cajetín (top-hat + umbral automático + trozos grandes) y contraste fijo:</c>
+<c>* con 'auto' sobre la plantilla entera salían ~3900 contornos del grano del fondo y con el fondo saturado del</c>
+<c>* laboratorio (26/11) el «01» puntuaba 0,3 aunque se veía. Así quedan ~400 contornos y el «01» puntúa 0,83-0,96.</c>
+<l>median_image (Plantilla, Suave, 'circle', 2, 'mirrored')</l>
+<l>gray_closing_shape (Suave, Cierre, 21, 21, 'octagon')</l>
+<l>sub_image (Cierre, Suave, TopHat, 1, 0)</l>
+<l>binary_threshold (TopHat, Ranuras, 'max_separability', 'light', UmbralUsado)</l>
+<l>connection (Ranuras, Trozos)</l>
+<l>select_shape (Trozos, Grandes, 'area', 'and', 300, 99999999)</l>
+<l>union1 (Grandes, Union)</l>
+<l>dilation_circle (Union, Dominio, 3.5)</l>
+<l>area_center (Dominio, Area, FilaD, ColD)</l>
+<l>if (Area &gt; 0)</l>
+<l>    reduce_domain (Suave, Dominio, Recorte)</l>
+<l>else</l>
+<l>    copy_image (Suave, Recorte)</l>
+<l>endif</l>
+<l>create_scaled_shape_model (Recorte, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', [8, 20, 20], 5, Modelo)</l>
+<l>return ()</l>
+</body>
+<docu id="modelo_sello">
+<parameters>
+<parameter id="Plantilla"/>
+<parameter id="EscMin"/>
+<parameter id="EscMax"/>
+<parameter id="Modelo"/>
+</parameters>
+</docu>
+</procedure>
 <procedure name="modelos_cargar">
 <interface>
 <ic>
@@ -1655,7 +1698,7 @@
 <l>        tuple_split (Lista, ',', Rutas)</l>
 <l>        for J := 0 to |Rutas| - 1 by 1</l>
 <l>            read_image (Plantilla, Rutas[J])</l>
-<l>            create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)</l>
+<l>            modelo_sello (Plantilla, EscMin, EscMax, Modelo)</l>
 <l>            Modelos := [Modelos, Modelo]</l>
 <l>            Pesos := [Pesos, 1.0 - T * (1.0 - PesoDigitos)]</l>
 <l>        endfor</l>

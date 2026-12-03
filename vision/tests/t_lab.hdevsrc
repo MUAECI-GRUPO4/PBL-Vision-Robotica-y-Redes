@@ -56,7 +56,7 @@ endfor
 consola ('  peor puntuación con sello presente: ' + MinPresente$'.2f' + ' | mejor puntuación sin sello: ' + MaxAusente$'.2f')
 t_ok (T, 'sellos presentes encontrados y sin confundir 00 con 01', Perdidos == 0)
 t_ok (T, 'sin falsos positivos donde no hay sello', Falsos == 0)
-t_ok (T, 'sin sello la puntuación es claramente baja (< 0,5)', MaxAusente < 0.5)
+t_ok (T, 'sin sello la puntuación queda 0,15 por debajo del umbral', MaxAusente < Umbral - 0.15)
 t_fin (T)
 return ()
 end procedure

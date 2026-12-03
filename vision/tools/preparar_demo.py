@@ -72,7 +72,7 @@ Requisito: HALCON 26.05 con licencia en el PC (hdevelop.exe).
 
 Resultados: halcon\\logs (registro), halcon\\imagenes (vistas y <pieza>_disco.jpg).
 Camara: halcon\\config\\vision.json (camara.modo gige; si no abre, ajustar camara.dispositivo).
-Documentos: documentos\\ (guia del sistema, guia del codigo, informe, protocolo). KRL: krl\\.
+Documentos: documentos\\ (guias del sistema, del codigo y del analisis, informe, informe de la prueba del 2/12, protocolo). KRL: krl\\.
 Si algo falla: el log de halcon\\logs y la ventana del puente dicen que fue.
 """
 
@@ -120,6 +120,8 @@ def main():
     docs.mkdir()
     for origen, nombre in ((RAIZ / "guia_interna" / "guia_sistema.pdf", "guia_sistema.pdf"),
                            (RAIZ / "guia_interna" / "guia_codigo.pdf", "guia_codigo.pdf"),
+                           (RAIZ / "guia_interna" / "guia_analisis.pdf", "guia_analisis.pdf"),
+                           (RAIZ / "guia_interna" / "informe_prueba_2dic.pdf", "informe_prueba_2dic.pdf"),
                            (RAIZ / "informe_vision" / "informe.pdf", "informe.pdf"),
                            (RAIZ / "docs" / "PROTOCOLO_VCP.md", "PROTOCOLO_VCP.md")):
         shutil.copy2(origen, docs / nombre)

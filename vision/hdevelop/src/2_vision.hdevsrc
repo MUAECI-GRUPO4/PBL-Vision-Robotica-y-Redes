@@ -72,6 +72,28 @@ endif
 return ()
 end procedure
 
+procedure modelo_sello (io: Plantilla; ic: EscMin, EscMax; oc: Modelo)
+* Modelo de forma solo con las ranuras del cajetín (top-hat + umbral automático + trozos grandes) y contraste fijo:
+* con 'auto' sobre la plantilla entera salían ~3900 contornos del grano del fondo y con el fondo saturado del
+* laboratorio (26/11) el «01» puntuaba 0,3 aunque se veía. Así quedan ~400 contornos y el «01» puntúa 0,83-0,96.
+median_image (Plantilla, Suave, 'circle', 2, 'mirrored')
+gray_closing_shape (Suave, Cierre, 21, 21, 'octagon')
+sub_image (Cierre, Suave, TopHat, 1, 0)
+binary_threshold (TopHat, Ranuras, 'max_separability', 'light', UmbralUsado)
+connection (Ranuras, Trozos)
+select_shape (Trozos, Grandes, 'area', 'and', 300, 99999999)
+union1 (Grandes, Union)
+dilation_circle (Union, Dominio, 3.5)
+area_center (Dominio, Area, FilaD, ColD)
+if (Area > 0)
+    reduce_domain (Suave, Dominio, Recorte)
+else
+    copy_image (Suave, Recorte)
+endif
+create_scaled_shape_model (Recorte, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', [8, 20, 20], 5, Modelo)
+return ()
+end procedure
+
 procedure modelos_cargar (ic: X; oc: M)
 * Modelos de forma de «00» y «01» (varios por sello, uno por plantilla) y modelo Deep OCR en CPU.
 * Si falta una plantilla o el OCR no arranca, lanza excepción: sin modelos no se puede inspeccionar.
@@ -91,7 +113,7 @@ for I := 0 to 1 by 1
         tuple_split (Lista, ',', Rutas)
         for J := 0 to |Rutas| - 1 by 1
             read_image (Plantilla, Rutas[J])
-            create_scaled_shape_model (Plantilla, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', 'auto', 'auto', Modelo)
+            modelo_sello (Plantilla, EscMin, EscMax, Modelo)
             Modelos := [Modelos, Modelo]
             Pesos := [Pesos, 1.0 - T * (1.0 - PesoDigitos)]
         endfor

@@ -24,7 +24,7 @@
   "vision": {
     "paso_grados": 15,
     "score_sello_min": 0.7,
-    "dist_sellos_min_px": 60,
+    "dist_sellos_min_px": 150,
     "escala_min": 0.8,
     "escala_max": 1.25,
     "serie_esperada": "038105243",

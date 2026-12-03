@@ -14,3 +14,11 @@ Con piezas reales hay que añadir recortes propios (también del «01») y rehac
 - `sello_*_digitos*.png` solo llevan los dígitos y se usan con peso `vision.peso_digitos` (0,9): detectan el sello con el cajetín cortado.
 - Las plantillas `*_sim` y `sello_*_digitos.png` (de fotos antiguas, borrosas) subían el ruido sin sello a 0,4–0,5: solo se usan en `tests/e2e.py`.
 - Comprobación: `tests/run.sh t_lab` (48 capturas de `img_lab/`, que no está en git).
+
+## Arreglo del 26/11 (01 no leído con la luz del laboratorio)
+- Con `'auto'` sobre la plantilla entera, el modelo de `sello_01_real.png` tenía ~3900 contornos, casi todos del
+  grano del fondo. Con el fondo saturado del 26/11 ese grano no está y el 01 puntuaba 0,3 aunque se veía.
+- Ahora `modelo_sello` (en `2_vision.hdevsrc`) crea el modelo solo con las ranuras (mediana + black top-hat + umbral
+  automático + trozos de más de 300 px) y contraste `[8, 20, 20]`: ~400 contornos. 01 presente 0,83-0,96.
+- `vision.dist_sellos_min_px` = 150: la plantilla de dígitos del 01 cae a veces sobre el 00 a ~70 px.
+- Hecho en el laboratorio sobre `Prueba_robot_26nov` (pendrive) y traído al repo el 3/12.
