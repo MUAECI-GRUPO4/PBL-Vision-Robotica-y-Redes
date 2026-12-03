@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import URDFLoader from './vendor/urdf-loader/URDFLoader.js';
 import { construirEscena } from './escena.js';
-import { crearPieza, crearPinza, crearManguera, accesoriosRobot, DISCO_ALTO } from './piezas.js';
+import { crearPieza, crearPinza, crearManguera, accesoriosRobot, DISCO_ALTO, DISCO_RADIO, PUNTA_A_BASE } from './piezas.js';
+import { crearFisica } from './fisica.js';
 
 let depurar = false;
 const pendientes = [];
@@ -134,40 +135,88 @@ scene.add(sol);
 
 const ANCLAS = (construirEscena(THREE, scene) || {}).ANCLAS || {};
 const piezaMano = crearPieza(THREE);
-piezaMano.position.z = -0.012;
+piezaMano.position.z = PUNTA_A_BASE - DISCO_ALTO / 2;
 piezaMano.visible = false;
-const piezaCinta = crearPieza(THREE);
-if (ANCLAS.recogida) piezaCinta.position.copy(ANCLAS.recogida).add(new THREE.Vector3(0, 0, DISCO_ALTO / 2));
-scene.add(piezaCinta);
-if (ANCLAS.recogida) {
-  for (let i = 1; i <= 4; i++) {
-    const d = crearPieza(THREE);
-    d.position.copy(ANCLAS.recogida).add(new THREE.Vector3(0.012 * (i % 2 ? 1 : -1), 0.2 * i, DISCO_ALTO / 2));
-    d.rotation.z = i * 1.3;
-    scene.add(d);
-  }
-}
-const pilas = { ok: new THREE.Group(), nok: new THREE.Group() };
-scene.add(pilas.ok, pilas.nok);
+const fisica = crearFisica(THREE, scene, {
+  crearPieza: () => crearPieza(THREE), radio: DISCO_RADIO, alto: DISCO_ALTO,
+  cinta: ANCLAS.cinta, mesa: ANCLAS.mesa, pilas: ANCLAS.pilas
+});
+fisica.poblarCinta();
 const MAX_PILA = 8;
+let sembrado = null;
+let ultimaClase = 'ok';
+const mano = { cuerpo: false, vistoG4: false, libreHasta: 0 };
+let piezaEsperada = false;
+let soltadaPorPose = false;
+const _punta = new THREE.Vector3();
+const _qPunta = new THREE.Quaternion();
+const _qMano = new THREE.Quaternion();
+const _ejeZ = new THREE.Vector3(0, 0, 1);
 
-function actualizarPila(grupo, ancla, n) {
-  if (!ancla) return;
-  n = Math.min(n, MAX_PILA);
-  while (grupo.children.length > n) grupo.remove(grupo.children[grupo.children.length - 1]);
-  while (grupo.children.length < n) {
-    const d = crearPieza(THREE);
-    d.position.copy(ancla).add(new THREE.Vector3(0, 0, DISCO_ALTO * (grupo.children.length + 0.5)));
-    d.rotation.z = grupo.children.length * 0.7;
-    grupo.add(d);
+window.__escena = { fisica, mano, ANCLAS, piezaMano, punta: _punta };
+
+function sincronizarPilas(buenas, malas) {
+  const n = [Math.min(buenas, MAX_PILA), Math.min(malas, MAX_PILA)];
+  if (sembrado && n[0] >= sembrado[0] && n[1] >= sembrado[1]) return;
+  ANCLAS.pilas.forEach((p, i) => { fisica.vaciarPila(p); fisica.sembrarPila(p, n[i]); });
+  sembrado = n;
+}
+
+function agarrar(cuerpo) {
+  if (cuerpo) {
+    pinzaRobot.userData.punta.getWorldQuaternion(_qPunta);
+    piezaMano.quaternion.copy(_qPunta).invert().multiply(_qMano.setFromAxisAngle(_ejeZ, cuerpo.yaw));
+    fisica.quitar(cuerpo);
+  } else {
+    piezaMano.quaternion.identity();
+  }
+  piezaMano.visible = true;
+  mano.cuerpo = true;
+  soltadaPorPose = false;
+  mano.vistoG4 = false;
+}
+
+function soltar(enPila) {
+  piezaMano.updateWorldMatrix(true, false);
+  const pos = piezaMano.getWorldPosition(new THREE.Vector3());
+  piezaMano.getWorldQuaternion(_qMano);
+  const yaw = Math.atan2(2 * (_qMano.w * _qMano.z + _qMano.x * _qMano.y), 1 - 2 * (_qMano.y * _qMano.y + _qMano.z * _qMano.z));
+  if (enPila) {
+    const p = ANCLAS.pilas[ultimaClase === 'ok' ? 0 : 1];
+    pos.set(p.x, p.y, fisica.techoEn(p.x, p.y) + DISCO_ALTO / 2 + 0.02);
+  }
+  fisica.anadir(pos, yaw);
+  soltadaPorPose = !enPila;
+  piezaMano.visible = false;
+  mano.cuerpo = false;
+  mano.libreHasta = performance.now() + 2000;
+}
+
+function gestionarMano() {
+  if (!pinzaRobot) return;
+  pinzaRobot.userData.punta.getWorldPosition(_punta);
+  if (piezaEsperada && !soltadaPorPose) {
+    if (!mano.cuerpo) agarrar(null);
+    mano.vistoG4 = true;
+  } else if (mano.cuerpo && mano.vistoG4) {
+    return soltar(true);
+  }
+  if (!mano.cuerpo) {
+    if (performance.now() < mano.libreHasta) return;
+    const b = fisica.alPie(_punta.x, _punta.y, _punta.z);
+    if (b && _punta.z - (b.p.z - DISCO_ALTO / 2) <= PUNTA_A_BASE + 0.004) agarrar(b);
+    return;
+  }
+  for (const p of ANCLAS.pilas) {
+    if (Math.hypot(_punta.x - p.x, _punta.y - p.y) < 0.03 && _punta.z <= fisica.techoEn(p.x, p.y) + PUNTA_A_BASE + 0.004) return soltar(false);
   }
 }
 
 function actualizarMano(fase, g4) {
   const g = Number(g4);
-  const enMano = (g4 !== null && g4 !== undefined) ? g >= 1 : ['EN_POSICION', 'MOVIENDO', 'APILANDO'].includes(fase);
-  piezaMano.visible = enMano;
-  piezaCinta.visible = !enMano;
+  const conPieza = (g4 !== null && g4 !== undefined) ? g >= 1 : ['EN_POSICION', 'MOVIENDO', 'APILANDO'].includes(fase);
+  piezaEsperada = conPieza;
+  if (!conPieza) soltadaPorPose = false;
 }
 
 function aplicarTema(tema) {
@@ -210,21 +259,17 @@ new URDFLoader().load('./kr16/kr16_2.urdf', r => {
   });
   Object.values(r.joints).forEach(j => { j.ignoreLimits = true; });
   r.rotation.z = Math.PI / 2;
+  r.position.z = 0.043;
   scene.add(r);
   const pinza = crearPinza(THREE);
   if (r.links.tool0) r.links.tool0.add(pinza);
   pinza.userData.punta.add(piezaMano);
   pinzaRobot = pinza;
-  scene.updateMatrixWorld(true);
-  if (r.links.link_3) {
-    const anclaB = new THREE.Object3D();
-    anclaB.position.set(-0.2, -0.1, 0.05);
-    r.links.link_3.add(anclaB);
-    scene.updateMatrixWorld(true);
-    manguera = crearManguera(THREE, scene, pinza.userData.anclaTubo, anclaB);
-  }
-  accesoriosRobot(THREE, r);
   estado.ejesActual.forEach((g, i) => aplicar(i, g));
+  scene.updateMatrixWorld(true);
+  const accesorios = accesoriosRobot(THREE, r);
+  scene.updateMatrixWorld(true);
+  if (accesorios) manguera = crearManguera(THREE, scene, pinza.userData.anclaTubo, accesorios.userData.anclaTubo, { holgura: 1.3 });
 }, undefined, e => {
   logCliente('Error cargando el URDF: ' + e);
   el.errUrdf.textContent = 'Error cargando el URDF: ' + e;
@@ -265,10 +310,10 @@ renderer.setAnimationLoop(ahora => {
     estado.ejesActual[i] = estado.ejesDesde[i] + (estado.ejesObjetivo[i] - estado.ejesDesde[i]) * f;
     aplicar(i, estado.ejesActual[i]);
   }
-  if (manguera) {
-    scene.updateMatrixWorld(true);
-    manguera.actualizar(dtp);
-  }
+  scene.updateMatrixWorld(true);
+  fisica.paso(dtp);
+  gestionarMano();
+  if (manguera) manguera.actualizar(dtp);
   controls.update();
   renderer.render(scene, camera);
 });
@@ -350,11 +395,11 @@ function actualizarKpi(kpi) {
   el.kpiMalas.textContent = malas;
   el.kpiRend.textContent = piezas > 0 ? ((buenas / piezas) * 100).toFixed(1) + '%' : '—';
   el.kpiUltimo.textContent = ultimo > 0 ? (ultimo / 1000).toFixed(2) + ' s' : '—';
-  actualizarPila(pilas.ok, ANCLAS.pilaOK, buenas);
-  actualizarPila(pilas.nok, ANCLAS.pilaNOK, malas);
+  sincronizarPilas(buenas, malas);
 }
 
 function mostrarVeredicto(ev) {
+  ultimaClase = (ev.clase !== null && ev.clase !== '' && Number(ev.clase) === 0) ? 'ok' : 'nok';
   el.veredicto.classList.remove('oculto', 'ok', 'nok');
   if (ev.clase !== null && ev.clase !== '' && Number(ev.clase) === 0) {
     el.veredicto.classList.add('ok');

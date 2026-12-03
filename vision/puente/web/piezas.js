@@ -1,5 +1,6 @@
 export const DISCO_RADIO = 0.055;
-export const DISCO_ALTO = 0.05;
+export const DISCO_ALTO = 0.04;
+export const PUNTA_A_BASE = 0.013;
 
 function mat(THREE, color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.2, ...extra });
@@ -38,7 +39,7 @@ export function crearPieza(THREE) {
     [R * 0.93, 0.03], [R, 0.032], [R, 0.037],
     [R * 0.85, 0.037], [R * 0.85, 0.043], [R * 0.72, 0.043], [R * 0.72, 0.05],
     [0.02, 0.05],
-  ].map(([r, z]) => new THREE.Vector2(r, z - DISCO_ALTO / 2));
+  ].map(([r, z]) => new THREE.Vector2(r, z * (DISCO_ALTO / 0.05) - DISCO_ALTO / 2));
   const cuerpo = new THREE.Mesh(new THREE.LatheGeometry(perfil, 48), mat(THREE, 0xc3c7cb, { metalness: 0.85, roughness: 0.42 }));
   cuerpo.rotation.x = Math.PI / 2;
   cuerpo.material.side = THREE.DoubleSide;
@@ -293,6 +294,12 @@ export function accesoriosRobot(THREE, robot) {
   cartel.rotation.x = Math.PI / 2;
   g.add(cartel);
   g.add(caja(THREE, 0.52, 0.32, 0.015, mat(THREE, 0xdfe9ee, { transparent: true, opacity: 0.45 }), -0.22, 0, 0.34));
+  const racor = cilindro(THREE, 0.022, 0.04, negro, 'x', 0.05, 0, 0.29);
+  g.add(racor);
+  const anclaTubo = new THREE.Object3D();
+  anclaTubo.position.set(0.075, 0, 0.29);
+  g.add(anclaTubo);
+  g.userData.anclaTubo = anclaTubo;
   antebrazo.add(sombra(g));
   return g;
 }

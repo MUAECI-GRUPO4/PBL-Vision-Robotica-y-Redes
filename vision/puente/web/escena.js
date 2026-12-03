@@ -1,9 +1,27 @@
+import { PUNTOS } from './puntos_krl.js';
+import { PUNTA_A_BASE } from './piezas.js';
+
 export function construirEscena(THREE, scene) {
+  const baseDe = n => new THREE.Vector3(PUNTOS[n].punta[0], PUNTOS[n].punta[1], PUNTOS[n].punta[2] - PUNTA_A_BASE);
+  const pick = baseDe('xp_pieza');
+  const buena = baseDe('xplace_good_original');
+  const mala = baseDe('xplace_bad_original');
+  const camPunta = new THREE.Vector3(...PUNTOS.xp_cam_init.punta);
+  const Z_BANDA = 0.80;
+  const CINTA_PICK_LOCAL = 0.40;
+  const CINTA_Y = pick.y + CINTA_PICK_LOCAL;
+  const sepPilas = mala.clone().sub(buena);
+  const angMesa = Math.atan2(sepPilas.x, -sepPilas.y);
+  const centroMesa = buena.clone().add(mala).multiplyScalar(0.5);
+  const MESA_X_LOCAL = 0.33;
   const ANCLAS = {
-    recogida: new THREE.Vector3(1.14, -0.30, 0.80),
-    camara: new THREE.Vector3(1.45, -0.60, 1.30),
-    pilaOK: new THREE.Vector3(-0.943, -0.682, 0.41),
-    pilaNOK: new THREE.Vector3(-0.768, -0.874, 0.41)
+    recogida: new THREE.Vector3(pick.x, pick.y, Z_BANDA),
+    camara: camPunta,
+    pilaOK: buena,
+    pilaNOK: mala,
+    cinta: { x: pick.x, yMin: CINTA_Y - 0.65, yMax: CINTA_Y + 0.65, semi: 0.17, zTop: Z_BANDA, vel: 0.2, sensorY: pick.y },
+    mesa: { x: centroMesa.x, y: centroMesa.y, ang: angMesa, hx: 0.21, hy: 0.26, zTop: buena.z },
+    pilas: [{ x: buena.x, y: buena.y, zBase: buena.z }, { x: mala.x, y: mala.y, zBase: mala.z }]
   };
 
   const matChapa = new THREE.MeshStandardMaterial({ color: 0xe9e7df, roughness: 0.45, metalness: 0.15 });
@@ -111,7 +129,7 @@ export function construirEscena(THREE, scene) {
 
   function crearJaula() {
     const g = etiquetar(new THREE.Group(), 'jaula', 'Jaula de seguridad');
-    const X0 = -1.9, X1 = 2.2, Y0 = -2.1, Y1 = 2.4, H = 2.0;
+    const X0 = -1.9, X1 = 2.3, Y0 = -2.1, Y1 = 2.4, H = 2.0;
     const matMarco = new THREE.MeshStandardMaterial({ color: 0xd5d8db, roughness: 0.4, metalness: 0.6 });
     const matZocalo = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.5, metalness: 0.4 });
 
@@ -181,7 +199,7 @@ export function construirEscena(THREE, scene) {
 
   function crearCinta() {
     const g = etiquetar(new THREE.Group(), 'cinta', 'Cinta transportadora');
-    g.position.set(1.2, 0.1, 0);
+    g.position.set(pick.x, CINTA_Y, 0);
     g.rotation.z = -Math.PI / 2;
 
     const texBanda = texCanvas(64, 64, (ctx, w, h) => {
@@ -239,7 +257,7 @@ export function construirEscena(THREE, scene) {
   function crearZapata() {
     const g = etiquetar(new THREE.Group(), 'zapata', 'Zapata del robot');
     const matZapata = new THREE.MeshStandardMaterial({ color: 0x4a3f35, roughness: 0.6, metalness: 0.5 });
-    poner(g, caja(0.9, 0.9, 0.02, matZapata), 0, 0, 0.01);
+    poner(g, caja(0.9, 0.9, 0.043, matZapata), 0, 0, 0.0215);
 
     const geoTornillo = new THREE.CylinderGeometry(0.018, 0.018, 0.014, 6);
     geoTornillo.rotateX(Math.PI / 2);
@@ -247,7 +265,7 @@ export function construirEscena(THREE, scene) {
       for (const y of [-0.38, 0.38]) {
         const t = new THREE.Mesh(geoTornillo, matGris);
         t.castShadow = true;
-        poner(g, t, x, y, 0.026);
+        poner(g, t, x, y, 0.05);
       }
     }
     return g;
@@ -353,8 +371,8 @@ export function construirEscena(THREE, scene) {
 
   function crearEstacionHerramientas() {
     const g = etiquetar(new THREE.Group(), 'estacion_herramientas', 'Estación de herramientas');
-    g.position.set(-1.1, -1.0, 0);
-    g.rotation.z = 0.7378;
+    g.position.set(centroMesa.x - MESA_X_LOCAL * Math.cos(angMesa), centroMesa.y - MESA_X_LOCAL * Math.sin(angMesa), 0);
+    g.rotation.z = angMesa;
 
     const perfilBase = new THREE.Shape();
     perfilBase.moveTo(-0.22, 0);
@@ -371,8 +389,9 @@ export function construirEscena(THREE, scene) {
     base.receiveShadow = true;
     g.add(base);
 
-    poner(g, caja(0.42, 0.52, 0.40, matChapa), 0.33, 0, 0.20);
-    poner(g, caja(0.42, 0.52, 0.01, matGris), 0.33, 0, 0.405);
+    const altoMesa = buena.z - 0.01;
+    poner(g, caja(0.42, 0.52, altoMesa, matChapa), MESA_X_LOCAL, 0, altoMesa / 2);
+    poner(g, caja(0.42, 0.52, 0.01, matGris), MESA_X_LOCAL, 0, altoMesa + 0.005);
     poner(g, caja(0.20, 0.55, 0.70, matChapa), 0, 0, 0.90);
 
     const rotularX = (texto, y, z) => {
@@ -504,7 +523,7 @@ export function construirEscena(THREE, scene) {
 
   function crearCamara() {
     const g = etiquetar(new THREE.Group(), 'camara', 'Cámara y panel de luz');
-    g.position.set(0.25, -0.6, 0);
+    g.position.set(camPunta.x + PUNTA_A_BASE + 0.25 - 1.474, camPunta.y, 0);
 
     poner(g, caja(0.05, 0.05, 1.42, matAlum), 1.90, 0, 0.71);
     poner(g, caja(0.18, 0.18, 0.02, matAlum), 1.90, 0, 0.01);
@@ -581,8 +600,8 @@ export function construirEscena(THREE, scene) {
     const g = etiquetar(new THREE.Group(), 'cables_suelo', 'Cables de suelo');
     g.add(crearCable([[-0.35, -0.18, 0.03], [0.3, -0.9, 0.015], [1.0, -1.4, 0.015], [1.5, -1.7, 0.03]], 0.012, 0x181a1d));
     g.add(crearCable([[-0.32, -0.26, 0.03], [0.4, -1.0, 0.014], [1.1, -1.5, 0.014], [1.6, -1.8, 0.03]], 0.010, 0x2e8b57));
-    g.add(crearCable([[-0.3, -0.25, 0.03], [-0.55, -0.55, 0.015], [-0.8, -0.8, 0.015], [-0.95, -0.9, 0.03]], 0.013, 0x181a1d));
-    g.add(crearCable([[1.9, -1.5, 0.02], [2.05, -1.1, 0.014], [2.14, -0.8, 0.014], [2.14, -0.62, 0.02]], 0.010, 0x1b6ca8));
+    g.add(crearCable([[-0.3, -0.25, 0.03], [-0.55, -0.55, 0.015], [-0.8, -0.8, 0.015], [centroMesa.x - MESA_X_LOCAL * Math.cos(angMesa), centroMesa.y - MESA_X_LOCAL * Math.sin(angMesa), 0.03]], 0.013, 0x181a1d));
+    g.add(crearCable([[1.9, -1.5, 0.02], [2.1, -0.7, 0.014], [2.2, -0.1, 0.014], [camPunta.x + PUNTA_A_BASE + 0.25 - 1.474 + 1.9, camPunta.y, 0.02]], 0.010, 0x1b6ca8));
     g.add(crearCable([[-0.10, 0.35, 0.02], [0.0, 0.8, 0.014], [0.2, 1.1, 0.014], [0.3, 1.35, 0.02]], 0.011, 0x181a1d));
     return g;
   }

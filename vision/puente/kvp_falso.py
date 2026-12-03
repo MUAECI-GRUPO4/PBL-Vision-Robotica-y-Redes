@@ -6,6 +6,8 @@ Sirve para probar HALCON + puente sin robot. Habla el mismo formato que kvp.py
 que cliente y falso coinciden entre sí).
 """
 import argparse
+import json
+import os
 import socketserver
 import struct
 import threading
@@ -14,6 +16,10 @@ import time
 VARS = {"V_FASE": "0", "V_CICLO": "0", "V_SEQ_HECHO": "0", "V_ANGULO": "0.0", "V_LATIDO": "0",
         "V_CMD": "0", "V_GRADOS": "0.0", "V_CLASE": "0", "V_CMD_SEQ": "0"}
 lock = threading.Lock()
+RUTA_PUNTOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "puntos_krl.json")
+KRL = json.load(open(RUTA_PUNTOS, encoding="utf-8")) if os.path.isfile(RUTA_PUNTOS) else None
+P = {k: v["ejes"] for k, v in KRL["puntos"].items()} if KRL else {}
+HOME_G4 = KRL["home_ejes"] if KRL else None
 
 
 def get(n):
@@ -64,26 +70,69 @@ def robot(t_pick, t_giro, t_apilar):
                 put("V_FASE", 9)
 
 
+def mover(destino, dur):
+    """PTP síncrono: interpola los 6 ejes (con arranque y frenada suaves) desde donde estén hasta `destino` en `dur` s."""
+    with lock:
+        ini = list(EJES)
+    n = max(1, int(dur / 0.02))
+    for k in range(1, n + 1):
+        t = k / n
+        s = t * t * (3 - 2 * t)
+        with lock:
+            for i in range(6):
+                nuevo = ini[i] + (destino[i] - ini[i]) * s
+                VEL[i] = (nuevo - EJES[i]) / 0.02
+                EJES[i] = nuevo
+        time.sleep(0.02)
+    with lock:
+        for i in range(6):
+            VEL[i] = 0.0
+
+
 def robot_g4(t_pick, t_giro, t_apilar, fase_c_cero):
-    """Imita G4PBL2.src: ESTADO_G4 0 -> pieza (1) -> [2: gira, 1]* -> 3: fase C -> (0 si fase_c_cero)."""
+    """Imita G4PBL2_Reviewed.src con los puntos enseñados (puntos_krl.json):
+    ESTADO_G4 0 -> pieza (1) -> [2: gira A6 15°, 1]* -> 3 (buena) o 4 (mala): apilar -> (0 si fase_c_cero)."""
     put("ESTADO_G4", 0)
+    contador = {"good": 0, "bad": 0}
     while True:
-        time.sleep(t_pick)                 # fase A: coger la pieza y presentarla
+        a = t_pick                         # fase A: HOME -> aprox -> pieza (agarra) -> aprox -> home_cam -> cam_init
+        mover(P["xp_aprox_pieza"], 0.25 * a)
+        mover(P["xp_pieza"], 0.15 * a)
+        time.sleep(0.1 * a)
+        mover(P["xp_aprox_pieza"], 0.15 * a)
+        mover(P["xp_home_cam"], 0.2 * a)
+        mover(P["xp_cam_init"], 0.15 * a)
         put("ESTADO_G4", 1)
         while True:                        # RotationPhase: WAIT FOR ESTADO_G4 <> 1
             while get("ESTADO_G4") == "1":
                 time.sleep(0.05)
             e = get("ESTADO_G4")
             if e == "2":
-                time.sleep(t_giro)         # RotatePart: PTP_REL {A6 15}
+                with lock:
+                    d = list(EJES)
+                d[5] += 15.0               # RotatePart: PTP_REL {A6 15}
+                mover(d, t_giro)
                 put("ESTADO_G4", 1)
             elif e in ("3", "4"):
                 break
             else:
                 return                     # valor inesperado: el KRL hace HALT
-        time.sleep(t_apilar)               # fase C (en el KRL real, pendiente)
+        clase = "good" if e == "3" else "bad"
+        niv = KRL["pilas"][clase][contador[clase] % len(KRL["pilas"][clase])]
+        contador[clase] += 1
+        b = t_apilar                       # fase C: HOME -> aprox_place_home -> place_home -> pila (baja, suelta, sube)
+        mover(HOME_G4, 0.15 * b)
+        mover(P["xaprox_place_home"], 0.2 * b)
+        mover(P["xplace_home"], 0.15 * b)
+        mover(niv["aprox"], 0.2 * b)
+        mover(niv["pon"], 0.1 * b)
+        time.sleep(0.05 * b)
+        mover(niv["aprox"], 0.1 * b)
         if fase_c_cero:
-            put("ESTADO_G4", 0)            # cambio pedido: avisar del fin de la fase C
+            put("ESTADO_G4", 0)            # el KRL pone 0 antes de LeavePlaceArea
+        mover(P["xplace_home"], 0.1 * b)
+        mover(P["xaprox_place_home"], 0.1 * b)
+        mover(HOME_G4, 0.1 * b)
 
 
 HOME = [0.0, -90.0, 90.0, 0.0, 90.0, 0.0]
@@ -184,12 +233,16 @@ if __name__ == "__main__":
                    help="modo g4pbl2: el robot NO pone ESTADO_G4=0 al acabar la fase C (como el KRL actual)")
     a = p.parse_args()
     if a.modo == "g4pbl2":
+        if not KRL:
+            raise SystemExit(f"falta {RUTA_PUNTOS}: generarlo con tools/krl_a_puntos.py")
+        EJES[:] = HOME_G4
         VARS.clear()
         VARS.update({"ESTADO_G4": "0", "V_CLASE": "0"})
         threading.Thread(target=robot_g4, args=(a.t_pick, a.t_giro, a.t_apilar, not a.sin_cero_fase_c),
                          daemon=True).start()
     else:
         threading.Thread(target=robot, args=(a.t_pick, a.t_giro, a.t_apilar), daemon=True).start()
-    threading.Thread(target=simular_ejes, daemon=True).start()
+    if a.modo != "g4pbl2":
+        threading.Thread(target=simular_ejes, daemon=True).start()
     print(f"KVP falso en {a.host}:{a.puerto}", flush=True)
     S((a.host, a.puerto), H).serve_forever()

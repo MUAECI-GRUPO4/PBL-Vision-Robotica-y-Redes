@@ -19,7 +19,7 @@ def check(nombre, cond):
 
 def sesion(extra_falso, puerto_kvp, puerto_puente, escenario):
     procs = [subprocess.Popen([sys.executable, f"{AQUI}/kvp_falso.py", "--modo", "g4pbl2", "--puerto", str(puerto_kvp),
-                               "--t-pick", "1.0", "--t-giro", "0.4", "--t-apilar", "0.5", *extra_falso],
+                               "--t-pick", "1.6", "--t-giro", "0.4", "--t-apilar", "0.5", *extra_falso],
                               stdout=subprocess.DEVNULL)]
     time.sleep(0.5)
     procs.append(subprocess.Popen([sys.executable, f"{AQUI}/puente_kvp.py", "--modo", "g4pbl2", "--puerto",
