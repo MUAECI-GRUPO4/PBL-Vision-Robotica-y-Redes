@@ -1,7 +1,15 @@
-# Estado del proyecto final de Visión (PBL) — 2026-11-18 (tras la captura real)
+# Estado del proyecto final de Visión (PBL) — 2026-12-03 (3 módulos, vuelta completa y disco)
 
 Proyecto: `~/claude/pbl_vision_final` (git local, rama `main`, sin remoto). Enunciados en
 `~/claude/PBLs/vision+redes+robotica/`. Informe: `informe/informe.tex` → `informe/informe.pdf` (`tectonic informe.tex`).
+
+## 3/12: simplificación, vuelta completa y disco
+- HALCON pasa de 7 ficheros / 1941 líneas a `hdevelop/src/{1_enlace,2_vision,3_pieza}.hdevsrc` + 2 programas. Lo que se defiende
+  (`2_vision`, `3_pieza`) está marcado con `[CLAVE]`; `1_enlace` es lo auxiliar. `tools/construir.sh` y `tests/run.sh` no cambian.
+- La pieza da **siempre** las 24 vistas (aunque esté todo visto) y `disco_montar` reconstruye la cara entera
+  (`imagenes/<pieza>_disco.jpg`, ruta en `pieza_fin.disco`). Calibración del eje: `tools/calibrar_eje.py` (laboratorio: fila 648,
+  col -376, sentido -1, ya en `config/vision.json`); comprobación visual: `DISCO_VISTAS=... tests/run.sh t_disco`.
+- `imagenes.max` sube a 1000 (24 JPG por pieza).
 
 ## Hecho y comprobado (todo en simulación)
 - Programa HDevelop `hdevelop/pbl_final_vision.hdev` (generado con `tools/construir.sh` desde `hdevelop/src/*.hdevsrc`).

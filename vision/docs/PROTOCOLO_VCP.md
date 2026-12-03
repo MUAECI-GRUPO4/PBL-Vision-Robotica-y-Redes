@@ -42,7 +42,7 @@ Respuestas con otro `re` (tardías) se descartan. El módulo no envía mensajes 
 | `cmd` | `pieza`, `cmd` (`ROTAR`/`APILAR`), `grados`, `clase`, `clase_txt` | `ack` o `nak` | `nak`: `motivo` |
 | `pieza_ini` | `pieza`, `ciclo` | `ack` | — |
 | `imagen` | `pieza`, `paso`, `angulo`, `f00`, `f01`, `serie`, `coinc`, `conf`, `fichero`, `roi_r1`, `roi_c1`, `roi_r2`, `roi_c2`, `ms` | `ack` | — |
-| `pieza_fin` | `pieza`, `ciclo`, `clase`, `clase_txt`, `faltan`, `serie`, `conf`, `vistas`, `giro_total`, `ms`, `ts_ini`, `ts_fin` | `ack` | — |
+| `pieza_fin` | `pieza`, `ciclo`, `clase`, `clase_txt`, `faltan`, `serie`, `conf`, `vistas`, `giro_total`, `ms`, `ts_ini`, `ts_fin`, `disco` | `ack` | — |
 | `evento` | `nivel` (`INFO`/`WARN`/`ERROR`), `origen`, `texto`, `pieza` (opcional) | `ack` | — |
 
 - `ack` de un `cmd` significa «la orden está completa, escrita y aceptada por el robot». **No**
@@ -92,7 +92,14 @@ HALCON y el módulo corren en el mismo PC. HALCON **no manda píxeles por el soc
 anotado (región del código y sellos dibujados, miniatura de ancho configurable) en la carpeta
 `imagenes/` y manda su ruta en `imagen.fichero`. El módulo decide qué reenvía por el conducto TLS
 (miniatura, comprimida o completa) y mide su impacto en la latencia. HALCON conserva solo las últimas
-`imagenes_max` (config) para no llenar el disco.
+`imagenes.max` (config) para no llenar el disco.
+
+La pieza da **siempre la vuelta completa** (360/`paso_grados` = 24 vistas), esté o no todo visto antes.
+Con las 24 miniaturas y el ángulo del robot de cada una, HALCON reconstruye la cara entera de la pieza
+(`disco_montar`: cada miniatura se gira de vuelta alrededor del eje de giro, `disco.*` en la config, y se
+pega en un lienzo cuadrado) y la guarda como `imagenes/<pieza>_disco.jpg` (~1300×1300 px). Su ruta va en
+`pieza_fin.disco` (cadena vacía si no se pudo montar). **El disco se manda por TLS una sola vez** (1 JPEG en
+vez de 24 miniaturas) y el servidor no necesita ni ángulos ni calibración.
 
 ## 7. Temporización y fallos (P4, P5, R1)
 
