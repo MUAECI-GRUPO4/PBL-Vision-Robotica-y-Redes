@@ -224,13 +224,20 @@ def leer_disco(ruta):
         return None, 15.0
 
 
-def ip_lan():
+def ips_lan():
+    """Todas las IPv4 de este equipo salvo la local (un PC con dos tarjetas: la del robot y la de la red del portátil)."""
+    ips = []
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("10.255.255.255", 1))
-            return s.getsockname()[0]
+            ips.append(s.getsockname()[0])
     except OSError:
-        return ""
+        pass
+    try:
+        ips += [i for i in socket.gethostbyname_ex(socket.gethostname())[2] if not i.startswith("127.") and i not in ips]
+    except OSError:
+        pass
+    return ips
 
 
 class Manejador(socketserver.StreamRequestHandler):
@@ -317,9 +324,10 @@ def main():
         else:
             srv.hub = hub
             Telemetria(Kvp(a.kvp_host, a.kvp_puerto, timeout=1.0), hub, a.modo).start()
-            lan = ip_lan()
-            log(f"web: http://localhost:{a.web_puerto}" + (f"  ·  desde otros equipos: http://{lan}:{a.web_puerto}" if lan and a.web_host == "0.0.0.0" else "")
-                + f"  ·  imágenes en {imagenes}")
+            lan = ips_lan() if a.web_host == "0.0.0.0" else []
+            log(f"web: http://localhost:{a.web_puerto}  ·  imágenes en {imagenes}")
+            if lan:
+                log("web: desde el portátil o el móvil (misma red): " + "  o  ".join(f"http://{i}:{a.web_puerto}" for i in lan))
     log(f"modo {a.modo}; escuchando a HALCON en {a.host}:{a.puerto}; KVP en {a.kvp_host}:{a.kvp_puerto}")
     try:
         srv.serve_forever()
