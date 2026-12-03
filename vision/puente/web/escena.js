@@ -1,9 +1,9 @@
 export function construirEscena(THREE, scene) {
   const ANCLAS = {
     recogida: new THREE.Vector3(1.14, -0.30, 0.80),
-    camara: new THREE.Vector3(1.50, -0.50, 1.30),
-    pilaOK: new THREE.Vector3(0.527, -1.224, 0.41),
-    pilaNOK: new THREE.Vector3(0.754, -1.098, 0.41)
+    camara: new THREE.Vector3(1.58, -0.60, 1.30),
+    pilaOK: new THREE.Vector3(-0.943, -0.682, 0.41),
+    pilaNOK: new THREE.Vector3(-0.768, -0.874, 0.41)
   };
 
   const matChapa = new THREE.MeshStandardMaterial({ color: 0xe9e7df, roughness: 0.45, metalness: 0.15 });
@@ -111,7 +111,7 @@ export function construirEscena(THREE, scene) {
 
   function crearJaula() {
     const g = etiquetar(new THREE.Group(), 'jaula', 'Jaula de seguridad');
-    const X0 = -1.9, X1 = 2.6, Y0 = -2.1, Y1 = 2.4, H = 2.0;
+    const X0 = -1.9, X1 = 2.1, Y0 = -2.1, Y1 = 2.4, H = 2.0;
     const matMarco = new THREE.MeshStandardMaterial({ color: 0xd5d8db, roughness: 0.4, metalness: 0.6 });
     const matZocalo = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.5, metalness: 0.4 });
 
@@ -353,8 +353,8 @@ export function construirEscena(THREE, scene) {
 
   function crearEstacionHerramientas() {
     const g = etiquetar(new THREE.Group(), 'estacion_herramientas', 'Estación de herramientas');
-    g.position.set(0.8, -1.45, 0);
-    g.rotation.z = 2.0750;
+    g.position.set(-1.1, -1.0, 0);
+    g.rotation.z = 0.7378;
 
     const perfilBase = new THREE.Shape();
     perfilBase.moveTo(-0.22, 0);
@@ -435,7 +435,7 @@ export function construirEscena(THREE, scene) {
 
   function crearArmarioControl() {
     const g = etiquetar(new THREE.Group(), 'armario_control', 'Armario de control');
-    g.position.set(1.75, -1.75, 0);
+    g.position.set(1.75, -1.8, 0);
     g.rotation.z = Math.PI / 2;
 
     poner(g, caja(0.60, 0.62, 1.50, matNegro), 0, 0, 0.75);
@@ -491,7 +491,7 @@ export function construirEscena(THREE, scene) {
 
   function crearArmarioKuka() {
     const g = etiquetar(new THREE.Group(), 'armario_kuka', 'Armario KUKA');
-    g.position.set(2.3, -1.8, 0);
+    g.position.set(1.15, -1.85, 0);
     g.rotation.z = Math.PI;
     const matNaranja = new THREE.MeshStandardMaterial({ color: 0xe8641b, roughness: 0.42, metalness: 0.15 });
     poner(g, caja(0.5, 0.5, 1.0, matNaranja), 0, 0, 0.50);
@@ -504,7 +504,7 @@ export function construirEscena(THREE, scene) {
 
   function crearCamara() {
     const g = etiquetar(new THREE.Group(), 'camara', 'Cámara y panel de luz');
-    g.position.set(0.5, -0.5, 0);
+    g.position.set(0.15, -0.6, 0);
 
     poner(g, caja(0.05, 0.05, 1.42, matAlum), 1.90, 0, 0.71);
     poner(g, caja(0.18, 0.18, 0.02, matAlum), 1.90, 0, 0.01);
@@ -581,8 +581,8 @@ export function construirEscena(THREE, scene) {
     const g = etiquetar(new THREE.Group(), 'cables_suelo', 'Cables de suelo');
     g.add(crearCable([[-0.35, -0.18, 0.03], [0.3, -0.9, 0.015], [1.0, -1.4, 0.015], [1.5, -1.7, 0.03]], 0.012, 0x181a1d));
     g.add(crearCable([[-0.32, -0.26, 0.03], [0.4, -1.0, 0.014], [1.1, -1.5, 0.014], [1.6, -1.8, 0.03]], 0.010, 0x2e8b57));
-    g.add(crearCable([[0.2, -0.45, 0.03], [0.4, -0.9, 0.015], [0.65, -1.2, 0.015], [0.75, -1.4, 0.03]], 0.013, 0x181a1d));
-    g.add(crearCable([[2.4, -1.5, 0.02], [2.5, -1.1, 0.014], [2.45, -0.8, 0.014], [2.4, -0.52, 0.02]], 0.010, 0x1b6ca8));
+    g.add(crearCable([[-0.3, -0.25, 0.03], [-0.55, -0.55, 0.015], [-0.8, -0.8, 0.015], [-0.95, -0.9, 0.03]], 0.013, 0x181a1d));
+    g.add(crearCable([[1.9, -1.5, 0.02], [2.0, -1.1, 0.014], [2.04, -0.8, 0.014], [2.04, -0.62, 0.02]], 0.010, 0x1b6ca8));
     g.add(crearCable([[-0.10, 0.35, 0.02], [0.0, 0.8, 0.014], [0.2, 1.1, 0.014], [0.3, 1.35, 0.02]], 0.011, 0x181a1d));
     return g;
   }

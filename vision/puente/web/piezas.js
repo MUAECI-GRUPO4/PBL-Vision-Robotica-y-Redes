@@ -32,12 +32,12 @@ function tubo(THREE, puntos, radio, color) {
 export function crearPieza(THREE) {
   const R = DISCO_RADIO;
   const perfil = [
-    [0.014, 0], [R * 0.9, 0], [R * 0.9, 0.006], [R, 0.006],
+    [0.02, 0], [R * 0.9, 0], [R * 0.9, 0.006], [R, 0.006],
     [R, 0.012], [R * 0.93, 0.014], [R, 0.016], [R, 0.02],
     [R * 0.93, 0.022], [R, 0.024], [R, 0.028],
     [R * 0.93, 0.03], [R, 0.032], [R, 0.037],
     [R * 0.85, 0.037], [R * 0.85, 0.043], [R * 0.72, 0.043], [R * 0.72, 0.05],
-    [0.014, 0.05],
+    [0.02, 0.05],
   ].map(([r, z]) => new THREE.Vector2(r, z - DISCO_ALTO / 2));
   const cuerpo = new THREE.Mesh(new THREE.LatheGeometry(perfil, 48), mat(THREE, 0xc3c7cb, { metalness: 0.85, roughness: 0.42 }));
   cuerpo.rotation.x = Math.PI / 2;
@@ -51,7 +51,7 @@ export function crearPieza(THREE) {
     const agujero = cilindro(THREE, 0.0045, 0.002, negro, 'z', Math.cos(a) * 0.036, Math.sin(a) * 0.036, DISCO_ALTO / 2 + 0.001, 12);
     g.add(agujero);
   }
-  g.add(cilindro(THREE, 0.014, 0.002, negro, 'z', 0, 0, DISCO_ALTO / 2 + 0.001, 20));
+  g.add(cilindro(THREE, 0.02, 0.002, negro, 'z', 0, 0, DISCO_ALTO / 2 + 0.001, 20));
   return sombra(g);
 }
 
@@ -69,40 +69,101 @@ function pinzaParalela(THREE, largo) {
   return g;
 }
 
+function etiqueta(THREE, texto, ancho, alto, fondo, tinta, tam) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = Math.round(256 * alto / ancho);
+  const x = c.getContext('2d');
+  x.fillStyle = fondo;
+  x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = tinta;
+  x.font = `bold ${tam}px system-ui, sans-serif`;
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillText(texto, c.width / 2, c.height / 2 + 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.PlaneGeometry(ancho, alto), new THREE.MeshStandardMaterial({ map: t, roughness: 0.5 }));
+}
+
+function pinzaRedonda(THREE) {
+  const g = new THREE.Group();
+  const plata = mat(THREE, 0xb7bcc1, { metalness: 0.8, roughness: 0.35 });
+  const negro = mat(THREE, 0x25282b, { roughness: 0.8 });
+  g.add(cilindro(THREE, 0.04, 0.055, plata, 'z', 0, 0, 0.0275, 32));
+  g.add(cilindro(THREE, 0.032, 0.012, negro, 'z', 0, 0, 0.061, 24));
+  const dedos = [0, 1, 2].map(k => {
+    const a = k * 2 * Math.PI / 3 + Math.PI / 2;
+    const d = caja(THREE, 0.01, 0.014, 0.04, negro, 0, 0, 0.087);
+    d.rotation.z = a;
+    g.add(d);
+    return { d, a };
+  });
+  g.userData.abrir = f => dedos.forEach(({ d, a }) => {
+    const r = 0.007 + 0.0075 * f;
+    d.position.x = Math.cos(a) * r;
+    d.position.y = Math.sin(a) * r;
+  });
+  g.userData.abrir(0);
+  return g;
+}
+
 export function crearPinza(THREE) {
   const g = new THREE.Group();
   g.name = 'Pinza triple SCHUNK';
   const plata = mat(THREE, 0xb7bcc1, { metalness: 0.8, roughness: 0.35 });
-  const acero = mat(THREE, 0x959ba0, { metalness: 0.7, roughness: 0.5 });
-  const beis = mat(THREE, 0xa8a38e, { metalness: 0.5, roughness: 0.45 });
-  g.add(cilindro(THREE, 0.0625, 0.03, plata, 'z', 0, 0, 0.015));
-  g.add(cilindro(THREE, 0.05, 0.045, beis, 'z', 0, 0, 0.0525));
-  g.add(caja(THREE, 0.085, 0.085, 0.06, acero, 0, 0, 0.105));
+  const acero = mat(THREE, 0x8d9096, { metalness: 0.7, roughness: 0.55 });
+  const gris = mat(THREE, 0x7d8186, { metalness: 0.6, roughness: 0.5 });
+  const negro = mat(THREE, 0x25282b, { roughness: 0.8 });
+  g.add(cilindro(THREE, 0.075, 0.025, plata, 'z', 0, 0, 0.0125, 40));
+  g.add(cilindro(THREE, 0.065, 0.03, acero, 'z', 0, 0, 0.04, 40));
+  g.add(cilindro(THREE, 0.02, 0.015, plata, 'z', 0, 0, 0.0625, 20));
+  g.add(caja(THREE, 0.11, 0.1, 0.045, gris, 0, 0, 0.0825));
 
-  const abajo = pinzaParalela(THREE, 0.06);
-  abajo.position.set(0, 0, 0.135);
-  g.add(abajo);
+  const perfil = new THREE.Shape();
+  perfil.moveTo(-0.05, 0.105);
+  perfil.lineTo(0.05, 0.105);
+  perfil.lineTo(-0.05, 0.195);
+  perfil.closePath();
+  const geo = new THREE.ExtrudeGeometry(perfil, { depth: 0.085, bevelEnabled: false });
+  geo.translate(0, 0, -0.0425);
+  geo.rotateX(Math.PI / 2);
+  g.add(new THREE.Mesh(geo, acero));
 
-  const lateral = pinzaParalela(THREE, 0.06);
-  lateral.rotation.y = -Math.PI / 2;
-  lateral.position.set(-0.04, 0, 0.1);
-  g.add(lateral);
+  const p3 = pinzaParalela(THREE, 0.05);
+  p3.rotation.y = Math.PI / 4;
+  p3.position.set(0.022, 0, 0.128);
+  g.add(p3);
+  const p1 = pinzaParalela(THREE, 0.05);
+  p1.rotation.y = -Math.PI / 2;
+  p1.position.set(-0.05, 0, 0.15);
+  g.add(p1);
+  const p2 = pinzaRedonda(THREE);
+  p2.position.set(0, 0, 0.15);
+  g.add(p2);
+  g.userData.abrir = p2.userData.abrir;
 
-  const oblicua = pinzaParalela(THREE, 0.06);
-  oblicua.rotation.y = Math.PI / 4;
-  oblicua.position.set(0.035, 0, 0.115);
-  g.add(oblicua);
-
-  for (let i = 0; i < 4; i++) {
-    g.add(tubo(THREE, [[0.04, -0.03 + i * 0.02, 0.1], [0.11, -0.04 + i * 0.025, 0.12], [0.1, -0.02 + i * 0.02, 0.04], [0.04, 0, 0.02]], 0.0045, 0x111214));
+  const azul = etiqueta(THREE, 'SCHUNK', 0.075, 0.03, '#1e4fa3', '#ffffff', 52);
+  azul.position.set(0.0, -0.0431, 0.128);
+  azul.rotation.set(Math.PI / 2, 0, 0);
+  g.add(azul);
+  for (const [txt, x, y, z, rx, ry] of [['PINZA 3', 0.03, -0.0431, 0.17, Math.PI / 2, 0], ['PINZA 1', -0.0505, -0.0431, 0.17, Math.PI / 2, 0], ['PINZA 2', 0, -0.0431, 0.2, Math.PI / 2, 0]]) {
+    const t = etiqueta(THREE, txt, 0.04, 0.016, '#15171a', '#ffffff', 56);
+    t.position.set(x, y, z);
+    t.rotation.set(rx, ry, 0);
+    g.add(t);
   }
-  g.add(tubo(THREE, [[0.03, 0.045, 0.06], [0.1, 0.07, 0.1], [0.12, 0.05, 0.03], [0.03, 0.02, 0.02]], 0.005, 0x9ca3a8));
-  g.add(tubo(THREE, [[-0.02, -0.04, 0.03], [-0.1, -0.08, 0.08], [-0.12, -0.03, 0.14], [-0.05, 0.0, 0.1]], 0.005, 0x15171a));
-  g.add(cilindro(THREE, 0.011, 0.04, mat(THREE, 0xdfe6c8, { transparent: true, opacity: 0.8 }), 'x', 0.03, -0.075, 0.025, 12));
+
+  for (let i = 0; i < 5; i++) {
+    g.add(tubo(THREE, [[0.05, -0.03 + i * 0.015, 0.1], [0.11, -0.05 + i * 0.02, 0.12], [0.1, -0.03 + i * 0.02, 0.07], [0.05, 0, 0.06]], 0.0045, 0x111214));
+  }
+  g.add(tubo(THREE, [[0.05, 0.04, 0.09], [0.12, 0.07, 0.11], [0.14, 0.04, 0.05], [0.055, 0.02, 0.07]], 0.007, 0xd9d6c8));
+  g.add(tubo(THREE, [[-0.06, -0.05, 0.08], [-0.16, -0.09, 0.05], [-0.2, 0.0, 0.0], [-0.3, 0.02, -0.12]], 0.018, 0x4a4f55));
+  g.add(tubo(THREE, [[-0.05, -0.02, 0.07], [-0.11, -0.06, 0.1], [-0.08, -0.07, 0.15], [-0.05, -0.03, 0.18]], 0.005, 0x15171a));
 
   const pinza2 = new THREE.Object3D();
   pinza2.name = 'puntaPinza2';
-  pinza2.position.set(0, 0, 0.135 + 0.077);
+  pinza2.position.set(0, 0, 0.15 + 0.107);
   g.add(pinza2);
   g.userData.punta = pinza2;
   return sombra(g);

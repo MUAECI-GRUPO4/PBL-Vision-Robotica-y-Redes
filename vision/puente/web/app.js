@@ -104,7 +104,7 @@ scene.add(sol);
 
 const ANCLAS = (construirEscena(THREE, scene) || {}).ANCLAS || {};
 const piezaMano = crearPieza(THREE);
-piezaMano.rotation.x = Math.PI / 2;
+piezaMano.position.z = -0.012;
 piezaMano.visible = false;
 const piezaCinta = crearPieza(THREE);
 if (ANCLAS.recogida) piezaCinta.position.copy(ANCLAS.recogida).add(new THREE.Vector3(0, 0, DISCO_ALTO / 2));
@@ -183,6 +183,7 @@ new URDFLoader().load('./kr16/kr16_2.urdf', r => {
   const pinza = crearPinza(THREE);
   if (r.links.tool0) r.links.tool0.add(pinza);
   pinza.userData.punta.add(piezaMano);
+  pinzaRobot = pinza;
   accesoriosRobot(THREE, r);
   estado.ejesActual.forEach((g, i) => aplicar(i, g));
 }, undefined, e => {
@@ -208,8 +209,15 @@ controls.update();
 renderer.render(scene, camera);
 
 let ultimoFrame = performance.now();
+let pinzaRobot = null;
+let apertura = 0;
 renderer.setAnimationLoop(ahora => {
+  const dtp = Math.min((ahora - ultimoFrame) / 1000, 0.1);
   ultimoFrame = ahora;
+  if (pinzaRobot) {
+    apertura += ((piezaMano.visible ? 1 : 0) - apertura) * (1 - Math.exp(-dtp * 5));
+    pinzaRobot.userData.abrir(apertura);
+  }
   const f = Math.min(1, (ahora - estado.tMuestra) / estado.durMuestra);
   for (let i = 0; i < 6; i++) {
     estado.ejesActual[i] = estado.ejesDesde[i] + (estado.ejesObjetivo[i] - estado.ejesDesde[i]) * f;
