@@ -1,0 +1,36 @@
+# AGENTS.md — PBL Visión, Robótica y Redes (PBL 1, MUAECI Grupo 4)
+
+Contexto compartido para cualquier asistente de IA (y para las personas). Si eres una IA: léelo entero (es corto) antes de tocar nada.
+
+## Qué es este repo
+- **Redes (`src/`, `docs/`)**: comunicación segura cámara–robot con OCR. Pasarela-V y pasarela-R (clientes TLS), servidor intermedio, web de supervisión. Contrato: `docs/contratos.md`.
+- **Visión (`vision/`)**: programa HALCON (`vision/hdevelop`), puente HALCON↔KRC4 con web 3D de la celda (`vision/puente`), simuladores y tests, `vision/tools/preparar_demo.py` (genera la demo del pendrive).
+
+## Reglas duras
+1. Español en todo lo que escribas; identificadores, rutas y errores literales.
+2. Rama `pbl1/<ID>-tema`, commits `tipo(ID): descripción`. Nunca `push` a `main`; nunca abrir PR sin que la persona lo pida (avisa a tres compañeros).
+3. Commits con la identidad Git de la persona que trabaja, no la de la IA. La política de atribución de IA está por decidir (`contexto/comun/equipo-y-normas.md`): no añadas `Co-Authored-By` salvo que la persona lo pida.
+4. Repo público: nada de claves, `.env`, certificados, DNI, correos ni rutas personales.
+5. El contrato manda: `docs/contratos.md` (Redes) y `vision/docs/PROTOCOLO_VCP.md` (Visión). Si hay duda o contradicción, avisa; no inventes campos ni valores.
+6. Cambios mínimos. No refactorices ni añadas opciones que nadie pidió. Di siempre qué probaste y qué no.
+7. Al acabar con algo duradero, actualiza `contexto/` **en el mismo PR** (ver `contexto/comun/como-usar-ia.md`). No edites `contexto/comun/` en este repo solo: va igual en los dos.
+
+## Qué leer según la tarea
+| Tarea | Lee |
+|---|---|
+| Cualquiera, al empezar | `contexto/comun/equipo-y-normas.md`, `contexto/estado.md` |
+| Entender cómo encaja todo | `contexto/arquitectura.md` |
+| Algo no funciona / comportamiento raro | `contexto/trampas.md` (puede estar ya resuelto) |
+| Por qué se hizo así | `contexto/decisiones.md` |
+| Escribir documentos o código | `contexto/comun/estilo.md` |
+| Siglas | `contexto/comun/glosario.md` |
+| Retomar el trabajo de otra persona | `contexto/bitacora/` (las notas más recientes) |
+| Pasarelas, servidor, TLS, web de Redes | `docs/contratos.md`, `src/pki/README.md` |
+| Robot, HALCON, puente, web 3D | `vision/docs/ESTADO.md`, `vision/docs/PROTOCOLO_VCP.md`, `vision/docs/HALLAZGOS.md` |
+
+## Comandos útiles
+- Tests del puente y la web: `python3 vision/puente/test_puente_g4.py` y `python3 vision/puente/test_web.py` (usan un robot falso, sin hardware).
+- Programa HALCON: `vision/tools/construir.sh`; pruebas `python3 vision/tests/e2e.py normal`.
+- Demo del pendrive: `python3 vision/tools/preparar_demo.py <carpeta destino>`; después `sync` y expulsar antes de sacar el pendrive.
+- Puntos del KRL a ejes y escena: `python3 vision/tools/krl_a_puntos.py <fichero .dat>`.
+- Núcleo común entre repos: `tools/sync-contexto.sh --check <ruta del clon de PBL-Automa-y-Redes>`.
