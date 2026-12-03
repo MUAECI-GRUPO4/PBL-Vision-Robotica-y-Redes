@@ -1,8 +1,11 @@
 * =====================================================================
-* 05_pieza: ciclo completo de una pieza (máquina de estados inspeccionar -> rotar -> apilar)
+* 3_pieza (PARTE CLAVE): ciclo completo de una pieza (máquina de estados inspeccionar -> rotar -> apilar).
+* La pieza da siempre la vuelta completa (360/paso_grados vistas) aunque ya esté todo visto: así se
+* reconstruye el disco entero. Los procedimientos marcados con [CLAVE] son los que se defienden.
 * P es el diccionario de la pieza: id, ciclo, paso, vistas, giro_total, mejor puntuación de «00» y
 * «01» y mejor lectura del número de serie entre todas las vistas, seq_pend (orden enviada y aún no
-* terminada, -1 si ninguna), angulo, reint_vista, recuperaciones.
+* terminada, -1 si ninguna), angulo, reint_vista, recuperaciones, y por cada vista k su miniatura
+* 'vista_k' (objeto) y su ángulo 'ang_k' (para el disco), más el factor de miniatura 'factor'.
 * =====================================================================
 
 procedure pieza_crear (ic: X, Ciclo; oc: P)
@@ -29,6 +32,7 @@ set_dict_tuple (P, 'seq_pend', -1)
 set_dict_tuple (P, 'angulo', 0.0)
 set_dict_tuple (P, 'reint_vista', 0)
 set_dict_tuple (P, 'recuperaciones', 0)
+set_dict_tuple (P, 'disco', '')
 return ()
 end procedure
 
@@ -61,8 +65,8 @@ set_dict_tuple (P, 'vistas', V + 1)
 return ()
 end procedure
 
-procedure pieza_clase (ic: X, P; oc: Clase, ClaseTxt, Faltan, Completa)
-* Clasifica con lo visto hasta ahora. Si faltan varios elementos manda el primero en el orden
+procedure pieza_clase (ic: X, P; oc: Clase, ClaseTxt, Faltan, Completa, Ok00, Ok01, SerieOk)
+* [CLAVE] Clasifica con lo visto hasta ahora. Si faltan varios elementos manda el primero en el orden
 * 00, 01, serie. El número de serie es correcto si coinciden todas sus cifras con la confianza mínima;
 * incorrecto si hay un número pero no coincide (o la lectura es poco fiable, R2); ausente si no hay
 * nada parecido.
@@ -113,7 +117,7 @@ return ()
 end procedure
 
 procedure vista_inspeccionar (ic: X, M, P; oc: Fallo)
-* Una vista: comprueba que el robot está quieto con dato fresco, captura, vuelve a comprobar que no
+* [CLAVE] Una vista: comprueba que el robot está quieto con dato fresco, captura, vuelve a comprobar que no
 * se movió durante la captura (no se analiza una pieza en movimiento), analiza y lo cuenta.
 * Fallo: '' | 'enlace' | 'pieza_cambiada' | 'robot_no_listo' | 'camara' | 'se_movio'
 Fallo := ''
@@ -162,26 +166,15 @@ if (Fallo == '')
     get_dict_tuple (R, 'alto', Alto)
     get_dict_tuple (R, 'ms', Ms)
     set_dict_tuple (P, 'angulo', A1)
-    imagen_guardar (Imagen, ContSellos, CajaSerie, X, Id, Paso, Ruta)
+    imagen_guardar (Imagen, ContSellos, CajaSerie, Mini, X, Id, Paso, Ruta, Factor)
     imagenes_limpiar (X)
-    kv_n ('paso', Paso, 0, K1)
-    kv_n ('angulo', A1, 1, K2)
-    kv_n ('f00', S0, 3, K3)
-    kv_n ('f01', S1, 3, K4)
-    kv_t ('serie', Serie, K5)
-    kv_n ('coinc', Coinc, 0, K6)
-    kv_n ('conf', Conf, 3, K7)
-    kv_t ('fichero', Ruta, K8)
-    kv_n ('roi_r1', Roi[0], 0, K9)
-    kv_n ('roi_c1', Roi[1], 0, K10)
-    kv_n ('roi_r2', Roi[2], 0, K11)
-    kv_n ('roi_c2', Roi[3], 0, K12)
-    kv_n ('ancho', Ancho, 0, K13)
-    kv_n ('alto', Alto, 0, K14)
-    kv_n ('ms', Ms, 0, K15)
-    vcp_info (X, 'imagen', K1 + K2 + K3 + K4 + K5 + K6 + K7 + K8 + K9 + K10 + K11 + K12 + K13 + K14 + K15, Id)
+    set_dict_object (Mini, P, 'vista_' + Paso)
+    set_dict_tuple (P, 'ang_' + Paso, A1)
+    set_dict_tuple (P, 'factor', Factor)
+    kv (['paso', 'angulo', 'f00', 'f01', 'serie', 'coinc', 'conf', 'fichero', 'roi_r1', 'roi_c1', 'roi_r2', 'roi_c2', 'ancho', 'alto', 'ms'], [Paso, A1, S0, S1, Serie, Coinc, Conf, Ruta, Roi[0], Roi[1], Roi[2], Roi[3], Ancho, Alto, Ms], [0, 1, 3, 3, -1, 0, 3, -1, 0, 0, 0, 0, 0, 0, 0], Extra)
+    vcp_info (X, 'imagen', Extra, Id)
     log_msg (X, 'INFO', Id, 'vista ' + Paso + ' (' + A1$'.0f' + ' grados): 00=' + S0$'.2f' + ' 01=' + S1$'.2f' + ' serie=[' + Serie + '] coinc=' + Coinc + ' conf=' + Conf$'.2f' + ' ' + Ms + ' ms')
-    pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa)
+    pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa, Ok00, Ok01, SerieOk)
     Lineas := ['Pieza ' + Id + '  vista ' + Paso + '  robot a ' + A1$'.0f' + ' grados', '00: ' + S0$'.2f' + '   01: ' + S1$'.2f', 'serie: ' + Serie + '  (' + Coinc + ' de 9, conf ' + Conf$'.2f' + ')', 'de momento: ' + ClaseTxt]
     ui_mostrar (Imagen, ContSellos, CajaSerie, X, Lineas)
 endif
@@ -286,23 +279,13 @@ get_dict_tuple (P, 'vistas', Vistas)
 get_dict_tuple (P, 'giro_total', Giro)
 get_dict_tuple (P, 'serie', Serie)
 get_dict_tuple (P, 'conf', Conf)
-pieza_clase (X, P, ClaseVista, TxtVista, Faltan, Completa)
+get_dict_tuple (P, 'disco', Disco)
+pieza_clase (X, P, ClaseVista, TxtVista, Faltan, Completa, Ok00, Ok01, SerieOk)
 ahora_iso (TsFin)
 count_seconds (T)
 Ms := round((T - TIni) * 1000)
-kv_n ('ciclo', Ciclo, 0, K1)
-kv_n ('clase', Clase, 0, K2)
-kv_t ('clase_txt', ClaseTxt, K3)
-kv_t ('faltan', Faltan, K4)
-kv_t ('fallo', Fallo, K5)
-kv_t ('serie', Serie, K6)
-kv_n ('conf', Conf, 3, K7)
-kv_n ('vistas', Vistas, 0, K8)
-kv_n ('giro_total', Giro, 1, K9)
-kv_n ('ms', Ms, 0, K10)
-kv_t ('ts_ini', TsIni, K11)
-kv_t ('ts_fin', TsFin, K12)
-vcp_info (X, 'pieza_fin', K1 + K2 + K3 + K4 + K5 + K6 + K7 + K8 + K9 + K10 + K11 + K12, Id)
+kv (['ciclo', 'clase', 'clase_txt', 'faltan', 'fallo', 'serie', 'conf', 'vistas', 'giro_total', 'ms', 'ts_ini', 'ts_fin', 'disco'], [Ciclo, Clase, ClaseTxt, Faltan, Fallo, Serie, Conf, Vistas, Giro, Ms, TsIni, TsFin, Disco], [0, 0, -1, -1, -1, -1, 3, 0, 1, 0, -1, -1, -1], Extra)
+vcp_info (X, 'pieza_fin', Extra, Id)
 get_dict_tuple (X, 's.n_piezas', NP)
 set_dict_tuple (X, 's.n_piezas', NP + 1)
 set_dict_tuple (X, 's.ciclo_visto', Ciclo)
@@ -319,8 +302,8 @@ return ()
 end procedure
 
 procedure pieza_ciclo (ic: X, M, Ciclo)
-* Una pieza de principio a fin: pieza_ini, vistas con giros hasta tenerlo todo o completar la vuelta,
-* clasificación, orden de apilar y pieza_fin. Ante un fallo del sistema la pieza se aparta (clase 9).
+* [CLAVE] Una pieza de principio a fin: pieza_ini, vistas con giros hasta completar SIEMPRE la vuelta,
+* clasificación, disco, orden de apilar y pieza_fin. Ante un fallo del sistema la pieza se aparta (clase 9).
 pieza_crear (X, Ciclo, P)
 get_dict_tuple (P, 'id', Id)
 get_dict_tuple (X, 'vision.paso_grados', Paso)
@@ -330,8 +313,8 @@ get_dict_tuple (X, 'tiempos.t_pieza_max_s', TPieza)
 get_dict_tuple (X, 'tiempos.poll_s', Poll)
 NVistas := ceil(360.0 / Paso)
 log_msg (X, 'INFO', Id, 'pieza nueva (ciclo ' + Ciclo + ')')
-kv_n ('ciclo', Ciclo, 0, K1)
-vcp_info (X, 'pieza_ini', K1, Id)
+kv (['ciclo'], [Ciclo], [0], Extra)
+vcp_info (X, 'pieza_ini', Extra, Id)
 Estado := 'inspeccionar'
 Clase := 0
 ClaseTxt := 'OK'
@@ -341,9 +324,9 @@ while (Estado != 'fin')
     if (Estado == 'inspeccionar')
         vista_inspeccionar (X, M, P, Fallo)
         if (Fallo == '')
-            pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa)
+            pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa, Ok00, Ok01, SerieOk)
             get_dict_tuple (P, 'paso', NumPaso)
-            if (Completa or NumPaso + 1 >= NVistas)
+            if (NumPaso + 1 >= NVistas)
                 Estado := 'apilar'
             else
                 Estado := 'rotar'
@@ -395,17 +378,16 @@ if (Motivo != '')
     if (Idx[0] >= 0)
         pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo2)
     endif
-    kv_t ('texto', 'pieza indeterminada: ' + Motivo, KE1)
-    kv_t ('nivel', 'ERROR', KE2)
-    kv_t ('origen', 'vision', KE3)
-    vcp_info (X, 'evento', KE1 + KE2 + KE3, Id)
+    kv (['texto', 'nivel', 'origen'], ['pieza indeterminada: ' + Motivo, 'ERROR', 'vision'], [-1, -1, -1], Extra)
+    vcp_info (X, 'evento', Extra, Id)
 endif
 pieza_cerrar (X, P, Clase, ClaseTxt, Motivo)
 return ()
 end procedure
 
 procedure pieza_resumen (ic: X, P, Clase, ClaseTxt)
-* Resumen de la pieza ya analizada: al log y sobre la última vista de la ventana.
+* Cierre visual de la pieza ya analizada: monta el disco, escribe el resumen en el log y lo muestra
+* en la ventana sobre el disco (o sobre la última vista si no hay disco).
 get_dict_tuple (P, 'id', Id)
 get_dict_tuple (P, 'f00', F00)
 get_dict_tuple (P, 'f01', F01)
@@ -413,42 +395,34 @@ get_dict_tuple (P, 'serie', Serie)
 get_dict_tuple (P, 'coinc', Coinc)
 get_dict_tuple (P, 'conf', Conf)
 get_dict_tuple (P, 'vistas', Vistas)
-get_dict_tuple (X, 'vision.score_sello_min', Umbral)
-get_dict_tuple (X, 'vision.serie_esperada', Esperada)
-get_dict_tuple (X, 'vision.conf_min', ConfMin)
-Veredicto := 'NOK'
-Color := 'red'
-if (Clase == 0)
-    Veredicto := 'OK'
-    Color := 'green'
-endif
-T00 := 'NO'
-if (F00 >= Umbral)
-    T00 := 'SI'
-endif
-T01 := 'NO'
-if (F01 >= Umbral)
-    T01 := 'SI'
-endif
-TSerie := 'NO'
-if (Coinc >= strlen(Esperada) and Conf >= ConfMin)
-    TSerie := 'SI'
-endif
-Lineas := ['PIEZA ' + Veredicto + '  (' + ClaseTxt + ')', 'sello 00: ' + T00 + '  (' + F00$'.2f' + ')', 'sello 01: ' + T01 + '  (' + F01$'.2f' + ')', 'serie:    ' + TSerie + '  [' + Serie + '] ' + Coinc + ' de 9, conf ' + Conf$'.2f', 'vistas:   ' + Vistas]
+pieza_clase (X, P, C, CTxt, Faltan, Completa, Ok00, Ok01, SerieOk)
+disco_montar (Disco, X, P, RutaDisco)
+set_dict_tuple (P, 'disco', RutaDisco)
+SiNo := ['NO', 'SI']
+Veredictos := ['NOK', 'OK']
+Colores := ['red', 'green']
+EsOk := (Clase == 0)
+Lineas := ['PIEZA ' + Veredictos[EsOk] + '  (' + ClaseTxt + ')', 'sello 00: ' + SiNo[Ok00] + '  (' + F00$'.2f' + ')', 'sello 01: ' + SiNo[Ok01] + '  (' + F01$'.2f' + ')', 'serie:    ' + SiNo[SerieOk] + '  [' + Serie + '] ' + Coinc + ' de 9, conf ' + Conf$'.2f', 'vistas:   ' + Vistas, 'disco:    ' + RutaDisco]
 for I := 0 to |Lineas| - 1 by 1
     log_msg (X, 'INFO', Id, 'RESUMEN ' + Lineas[I])
 endfor
 get_dict_tuple (X, 'ejecucion.visualizar', Visualizar)
 get_dict_tuple (X, 's.ventana_abierta', Abierta)
-if (Visualizar and Abierta)
+count_obj (Disco, NDisco)
+if (Visualizar and Abierta and NDisco > 0)
     try
         get_dict_tuple (X, 's.ventana', Ventana)
         dev_set_window (Ventana)
-        dev_disp_text (Lineas, 'window', 'bottom', 'left', 'white', ['box_color', 'shadow'], [Color, 'false'])
+        get_image_size (Disco, Ancho, Alto)
+        get_window_extents (Ventana, VF, VC, VAncho, VAlto)
+        Mitad := Alto * VAncho / VAlto / 2.0
+        dev_clear_window ()
+        dev_set_part (0, Ancho / 2.0 - Mitad, Alto - 1, Ancho / 2.0 + Mitad)
+        dev_display (Disco)
+        dev_disp_text (Lineas, 'window', 'top', 'left', 'white', ['box_color', 'shadow'], [Colores[EsOk], 'false'])
     catch (Ex)
         log_msg (X, 'WARN', Id, 'no se pudo dibujar el resumen (error ' + Ex[0] + ')')
     endtry
 endif
 return ()
 end procedure
-

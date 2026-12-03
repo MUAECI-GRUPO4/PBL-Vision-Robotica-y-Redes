@@ -1,5 +1,6 @@
 * =====================================================================
-* 04_vision: cámara, sellos «00» y «01» (modelos de forma) y número de serie (Deep OCR)
+* 2_vision (PARTE CLAVE): cámara, sellos «00» y «01» (modelos de forma), número de serie (Deep OCR) y
+* disco reconstruido. Los procedimientos marcados con [CLAVE] son los que se defienden.
 * Cada vista se analiza sin conocer la orientación de la pieza: los modelos buscan en 0-360 grados
 * y el OCR estima la orientación del texto por sí mismo.
 * =====================================================================
@@ -108,24 +109,12 @@ apply_deep_ocr (Vacia, Ocr, 'auto', Resultado)
 return ()
 end procedure
 
-procedure buscar_sello (io: Imagen; ic: X, Modelo; oc: Fila, Col, Ang, Esc, Score)
-* Mejor coincidencia del modelo en cualquier posición, giro y escala. Score 0 si no hay ninguna.
+procedure mejor_sello (io: Imagen; ic: X, Modelos, Pesos; oc: Fila, Col, Ang, Esc, Score, Mejor)
+* [CLAVE] Busca cada plantilla de un sello con find_scaled_shape_model (cualquier posición, giro 0-360 y
+* escala) y se queda con la de más puntuación (las marcas del cajetín varían entre piezas); la
+* puntuación de cada plantilla se multiplica por su peso. Mejor = índice del modelo ganador. Score 0 si no hay ninguna.
 get_dict_tuple (X, 'vision.escala_min', EscMin)
 get_dict_tuple (X, 'vision.escala_max', EscMax)
-find_scaled_shape_model (Imagen, Modelo, 0, rad(360), EscMin, EscMax, 0.3, 1, 0.5, 'least_squares', 0, 0.8, Fila, Col, Ang, Esc, Score)
-if (|Score| == 0)
-    Fila := -1
-    Col := -1
-    Ang := 0
-    Esc := 1
-    Score := 0
-endif
-return ()
-end procedure
-
-procedure mejor_sello (io: Imagen; ic: X, Modelos, Pesos; oc: Fila, Col, Ang, Esc, Score, Mejor)
-* Prueba todas las plantillas de un sello y se queda con la de más puntuación (las marcas del
-* cajetín varían entre piezas); la puntuación de cada plantilla se multiplica por su peso. Mejor = índice del modelo ganador.
 Fila := -1
 Col := -1
 Ang := 0
@@ -133,15 +122,17 @@ Esc := 1
 Score := 0
 Mejor := 0
 for I := 0 to |Modelos| - 1 by 1
-    buscar_sello (Imagen, X, Modelos[I], F, C, A, E, S)
-    S := S * Pesos[I]
-    if (S > Score)
-        Fila := F
-        Col := C
-        Ang := A
-        Esc := E
-        Score := S
-        Mejor := I
+    find_scaled_shape_model (Imagen, Modelos[I], 0, rad(360), EscMin, EscMax, 0.3, 1, 0.5, 'least_squares', 0, 0.8, F, C, A, E, S)
+    if (|S| > 0)
+        S := S * Pesos[I]
+        if (S > Score)
+            Fila := F
+            Col := C
+            Ang := A
+            Esc := E
+            Score := S
+            Mejor := I
+        endif
     endif
 endfor
 return ()
@@ -172,7 +163,7 @@ return ()
 end procedure
 
 procedure puntuar_serie (ic: Norm, Esperada; oc: Coinc)
-* Caracteres que coinciden con el número esperado en el mejor alineamiento (0 a len(Esperada)).
+* [CLAVE] Caracteres que coinciden con el número esperado en el mejor alineamiento (0 a len(Esperada)).
 * Una lectura parcial (el número cortado por el borde de la vista) puntúa por lo que se ve.
 Coinc := 0
 LN := strlen(Norm)
@@ -204,7 +195,7 @@ return ()
 end procedure
 
 procedure ocr_serie (io: Imagen; oo: CajaSerie; ic: X, M; oc: Texto, Coinc, Conf, Roi)
-* Lee todo el texto de la vista y se queda con la palabra más parecida al número de serie.
+* [CLAVE] Lee todo el texto de la vista (Deep OCR) y se queda con la palabra más parecida al número de serie.
 * Texto '' y Coinc 0 si no hay nada parecido. Roi = [r1, c1, r2, c2] de esa palabra, o -1.
 get_dict_tuple (M, 'ocr', Ocr)
 get_dict_tuple (X, 'vision.serie_esperada', Esperada)
@@ -249,7 +240,7 @@ return ()
 end procedure
 
 procedure analizar_vista (io: Imagen; oo: ContSellos, CajaSerie; ic: X, M; oc: R)
-* Analiza una vista. R es un diccionario con: f00, f01 (puntuación de cada sello, 0 si no está),
+* [CLAVE] Analiza una vista (sellos + número de serie). R es un diccionario con: f00, f01 (puntuación de cada sello, 0 si no está),
 * serie, coinc, conf, roi, ancho, alto y ms (duración).
 count_seconds (T0)
 get_dict_tuple (X, 'vision.score_sello_min', Umbral)
@@ -308,21 +299,21 @@ paint_region (Grueso, B, B2, Cb, 'fill')
 return ()
 end procedure
 
-procedure imagen_guardar (io: Imagen, ContSellos, CajaSerie; ic: X, Pieza, Paso; oc: Ruta)
-* JPEG anotado (sellos en verde, número en amarillo) en miniatura. Ruta '' si falla: la imagen
-* es informativa y nunca debe parar la inspección.
+procedure imagen_guardar (io: Imagen, ContSellos, CajaSerie; oo: Mini; ic: X, Pieza, Paso; oc: Ruta, Factor)
+* Miniatura de la vista (Mini, sin anotar, para el disco) y JPEG anotado (sellos en verde, número en
+* amarillo). Ruta '' si falla: la imagen anotada es informativa y nunca debe parar la inspección.
 Ruta := ''
+get_dict_tuple (X, 'imagenes.ancho_px', AnchoPx)
+get_image_size (Imagen, Ancho, Alto)
+* con enteros / es división entera (480/768 = 0): de ahí el * 1.0
+Factor := min([1.0, AnchoPx * 1.0 / Ancho])
+zoom_image_factor (Imagen, Mini, Factor, Factor, 'bilinear')
 try
     get_dict_tuple (X, 'imagenes.carpeta', Carpeta)
-    get_dict_tuple (X, 'imagenes.ancho_px', AnchoPx)
     get_dict_tuple (X, 'imagenes.calidad', Calidad)
-    get_image_size (Imagen, Ancho, Alto)
-    * con enteros / es división entera (480/768 = 0): de ahí el * 1.0
-    Factor := min([1.0, AnchoPx * 1.0 / Ancho])
-    zoom_image_factor (Imagen, Gris, Factor, Factor, 'bilinear')
-    copy_image (Gris, R)
-    copy_image (Gris, G)
-    copy_image (Gris, B)
+    copy_image (Mini, R)
+    copy_image (Mini, G)
+    copy_image (Mini, B)
     hom_mat2d_identity (H0)
     hom_mat2d_scale (H0, Factor, Factor, 0, 0, H)
     count_obj (ContSellos, NSellos)
@@ -344,6 +335,54 @@ try
 catch (Ex)
     dev_get_exception_data (Ex, 'error_message', Mensaje)
     log_msg (X, 'WARN', Pieza, 'no se pudo guardar la imagen anotada (error ' + Ex[0] + ': ' + Mensaje + ')')
+endtry
+return ()
+end procedure
+
+procedure disco_montar (oo: Disco; ic: X, P; oc: Ruta)
+* [CLAVE] Reconstruye la cara de la pieza: cada miniatura limpia se gira de vuelta (ángulo del robot
+* menos el de la primera vista) alrededor del eje de giro (disco.eje_fila, eje_col, en píxeles de la
+* imagen completa; disco.sentido +1 si la pieza gira en contra del reloj en la imagen) y se pega
+* sobre un lienzo cuadrado centrado en el eje. Guarda <id>_disco.jpg. Ruta '' si no se pudo.
+Ruta := ''
+gen_empty_obj (Disco)
+get_dict_tuple (P, 'vistas', N)
+if (N == 0)
+    return ()
+endif
+try
+    get_dict_tuple (X, 'disco.eje_fila', EjeFila)
+    get_dict_tuple (X, 'disco.eje_col', EjeCol)
+    get_dict_tuple (X, 'disco.sentido', Sentido)
+    get_dict_tuple (X, 'imagenes.carpeta', Carpeta)
+    get_dict_tuple (X, 'imagenes.calidad', Calidad)
+    get_dict_tuple (P, 'id', Id)
+    get_dict_tuple (P, 'factor', Factor)
+    get_dict_tuple (P, 'ang_0', Ang0)
+    get_dict_object (Mini, P, 'vista_0')
+    get_image_size (Mini, Ancho, Alto)
+    Fila := EjeFila * Factor
+    Col := EjeCol * Factor
+    Radio := ceil(max([sqrt(Fila * Fila + Col * Col), sqrt(Fila * Fila + (Ancho - Col) * (Ancho - Col)), sqrt((Alto - Fila) * (Alto - Fila) + Col * Col), sqrt((Alto - Fila) * (Alto - Fila) + (Ancho - Col) * (Ancho - Col))]))
+    gen_image_const (Disco, 'byte', 2 * Radio, 2 * Radio)
+    for K := 0 to N - 1 by 1
+        get_dict_object (Mini, P, 'vista_' + K)
+        get_dict_tuple (P, 'ang_' + K, Ang)
+        hom_mat2d_identity (H0)
+        hom_mat2d_rotate (H0, -Sentido * rad(Ang - Ang0), Fila, Col, H1)
+        hom_mat2d_translate (H1, Radio - Fila, Radio - Col, H2)
+        affine_trans_image_size (Mini, Girada, H2, 'bilinear', 2 * Radio, 2 * Radio)
+        paint_gray (Girada, Disco, Disco)
+    endfor
+    file_exists (Carpeta, Existe)
+    if (not Existe)
+        make_dir (Carpeta)
+    endif
+    Ruta := Carpeta + '/' + Id + '_disco.jpg'
+    write_image (Disco, 'jpeg ' + round(Calidad)$'d', 0, Ruta)
+catch (Ex)
+    Ruta := ''
+    log_msg (X, 'WARN', '', 'no se pudo montar el disco (error ' + Ex[0] + ')')
 endtry
 return ()
 end procedure

@@ -1,0 +1,37 @@
+* Disco reconstruido con las 24 vistas de una pieza del laboratorio (miniaturas de 480 px, 15 grados por vista).
+* Entorno: VISION_DIR; DISCO_VISTAS = carpeta/prefijo (sin _NN.jpg); DISCO_EJE = 'fila,col,sentido' en píxeles de 1280x1024.
+procedure main()
+dev_update_off ()
+t_ini (T)
+tuple_environment (['VISION_DIR', 'DISCO_VISTAS', 'DISCO_EJE'], E)
+Base := E[0]
+cfg_cargar (Base + '/config/vision.json', Base, X, Err)
+t_ok (T, 'config válida', Err == '')
+set_dict_tuple (X, 'imagenes.carpeta', Base + '/tests/salida/disco')
+if (E[2] != '')
+    tuple_split (E[2], ',', Eje)
+    set_dict_tuple (X, 'disco.eje_fila', number(Eje[0]))
+    set_dict_tuple (X, 'disco.eje_col', number(Eje[1]))
+    set_dict_tuple (X, 'disco.sentido', number(Eje[2]))
+endif
+get_dict_tuple (X, 'vision.paso_grados', Paso)
+create_dict (P)
+set_dict_tuple (P, 'id', 'prueba')
+N := round(360.0 / Paso)
+for K := 0 to N - 1 by 1
+    read_image (Imagen, E[1] + '_' + K$'02d' + '.jpg')
+    rgb1_to_gray (Imagen, Imagen)
+    set_dict_object (Imagen, P, 'vista_' + K)
+    set_dict_tuple (P, 'ang_' + K, K * Paso)
+endfor
+get_image_size (Imagen, Ancho, Alto)
+set_dict_tuple (P, 'factor', Ancho / 1280.0)
+set_dict_tuple (P, 'vistas', N)
+disco_montar (Disco, X, P, Ruta)
+t_ok (T, 'disco guardado', Ruta != '')
+get_image_size (Disco, DA, DH)
+consola ('  disco ' + DA + 'x' + DH + ' en ' + Ruta)
+t_ok (T, 'disco cuadrado y no vacío', DA == DH and DA > Ancho)
+t_fin (T)
+return ()
+end procedure

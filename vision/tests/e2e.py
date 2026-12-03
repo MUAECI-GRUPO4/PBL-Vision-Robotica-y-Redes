@@ -35,7 +35,9 @@ SIM_RAPIDO = ["--t-pick", "0.3", "--t-giro-base", "0.1", "--t-giro-por-grado", "
 # Ajustes de HALCON para pruebas: sondeo corto y sin ventana.
 CFG_RAPIDA = {
     "tiempos.poll_s": 0.1, "red.t_resp_s": 0.5, "red.backoff_min_s": 0.2, "red.backoff_max_s": 1.0,
-    "ejecucion.visualizar": 0, "log.nivel": "INFO", "tiempos.t_giro_max_s": 8, "tiempos.t_apilar_max_s": 8,
+    "ejecucion.visualizar": 0, "log.nivel": "INFO",
+    # eje de giro de la cámara simulada (tools/generar_vistas.py): 2 radios de hueco por debajo del centro de la vista
+    "disco.eje_fila": 1424, "disco.eje_col": 640, "disco.sentido": 1, "tiempos.t_giro_max_s": 8, "tiempos.t_apilar_max_s": 8,
     # las vistas del simulador son fotos antiguas ampliadas: usan las plantillas de esas fotos, no las del laboratorio
     "vision.plantillas_00": "modelos/sello_00_real.png,modelos/sello_00_sim.png", "vision.plantillas_01": "modelos/sello_01_sim.png",
     "vision.plantillas_00_digitos": "modelos/sello_00_digitos.png", "vision.plantillas_01_digitos": "modelos/sello_01_digitos.png",
@@ -82,9 +84,23 @@ def giro_coherente(resumen: dict, log: str) -> list[str]:
     return errores
 
 
+def vuelta_completa(resumen: dict, log: str) -> list[str]:
+    """Cada pieza da la vuelta entera (24 vistas = 345 grados girados) aunque ya esté todo visto, y deja su disco."""
+    errores = giro_coherente(resumen, log)
+    hechas = [p for p in resumen["piezas"] if p["clase"] is not None]
+    for i, p in enumerate(hechas):
+        if abs(p["giro_total"] - 345) > 1e-6:
+            errores.append(f"pieza {i + 1}: giro total {p['giro_total']}, esperado 345 (vuelta completa)")
+    discos = re.findall(r"RESUMEN disco:\s+(\S+_disco\.jpg)", log)
+    if len(discos) != len(hechas):
+        errores.append(f"{len(discos)} discos montados para {len(hechas)} piezas")
+    errores += [f"no existe {d}" for d in discos if not Path(d).exists()]
+    return errores
+
+
 ESCENARIOS = [
     Escenario("normal", "Dos piezas buenas, sin fallos", clases=[0, 0],
-              patrones=[r"enlace establecido", r"resumen: 2 piezas, OK=2"], extra=giro_coherente),
+              patrones=[r"enlace establecido", r"resumen: 2 piezas, OK=2", r"24 vistas"], extra=vuelta_completa),
     Escenario("fragmentar", "Respuestas del módulo enviadas byte a byte (P1)", clases=[0, 0],
               sim=["--fallo", "fragmentar"], timeout=240),
     Escenario("pegar_basura", "Respuestas pegadas con una antigua, y líneas basura y de 9000 bytes (P1)",
@@ -117,7 +133,7 @@ ESCENARIOS = [
     Escenario("rol_servidor", "HALCON escucha y el módulo conecta (rol servidor)", clases=[0, 0],
               cfg={"red.rol": "servidor"}, rol_halcon="servidor", patrones=[r"enlace establecido"]),
     Escenario("defectos", "Diez piezas: buenas y con falta de 00, de 01, de serie o serie mala", piezas=10,
-              escenario_sim="sim/escenarios/defectos.json", clases=[0, 1, 2, 3, 4, 0, 1, 2, 3, 4], timeout=420),
+              escenario_sim="sim/escenarios/defectos.json", clases=[0, 1, 2, 3, 4, 0, 1, 2, 3, 4], timeout=600),
 ]
 
 

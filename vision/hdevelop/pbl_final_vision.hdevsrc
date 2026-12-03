@@ -3,36 +3,22 @@
 *
 * HALCON actúa como CLIENTE del robot (a través del módulo de comunicaciones de Redes, interfaz I2,
 * protocolo VCP/1 en docs/PROTOCOLO_VCP.md). Bucle: esperar pieza en posición -> analizar vista
-* (sellos «00» y «01» por modelo de forma, número de serie por Deep OCR) -> si falta algo, pedir
-* girar la pieza -> repetir hasta tenerlo todo o completar 360 grados -> clasificar -> pedir apilar.
+* (sellos «00» y «01» por modelo de forma, número de serie por Deep OCR) -> pedir
+* girar la pieza -> repetir hasta completar siempre los 360 grados (24 vistas) -> clasificar -> montar el disco
+* -> pedir apilar.
 *
 * Todos los parámetros están en config/vision.json (nada de IP, puertos, tiempos ni umbrales aquí).
-* La carpeta del proyecto se busca sola (carpeta_proyecto): VISION_DIR o la carpeta desde la que se abre.
-* Los procedimientos locales vienen de hdevelop/src/*.hdevsrc (generado con tools/construir.sh).
+* Los procedimientos locales vienen de hdevelop/src/*.hdevsrc (generado con tools/construir.sh):
+*   2_vision (PARTE CLAVE: sellos, número de serie, disco), 3_pieza (PARTE CLAVE: ciclo y clasificación),
+*   1_enlace (auxiliar: arranque, configuración, log, VCP, robot).
 * =====================================================================
 
 procedure main()
 dev_update_off ()
-carpeta_proyecto (Carpeta)
-tuple_environment (['VISION_CONFIG'], Entorno)
-Ruta := Carpeta + '/config/vision.json'
-if (Entorno[0] != '')
-    Ruta := Entorno[0]
-endif
-cfg_cargar (Ruta, Carpeta, X, Error)
-if (Error != '')
-    consola ('CONFIGURACION NO VALIDA: ' + Error)
+arrancar ('vision', X, M, Carpeta, Ok)
+if (not Ok)
     return ()
 endif
-estado_iniciar (X)
-log_msg (X, 'INFO', '', 'arranque: configuración ' + Ruta)
-try
-    modelos_cargar (X, M)
-catch (Ex)
-    dev_get_exception_data (Ex, 'error_message', Mensaje)
-    log_msg (X, 'ERROR', '', 'no se pudieron cargar los modelos (error ' + Ex[0] + '): ' + Mensaje)
-    return ()
-endtry
 cam_abrir (X, CamOk)
 if (not CamOk)
     return ()
@@ -57,8 +43,6 @@ while (not Fin)
             robot_esperar_pieza (X, Resultado, Ciclo)
             if (Resultado == 'pieza')
                 pieza_ciclo (X, M, Ciclo)
-            elseif (Resultado == 'fin')
-                Fin := 1
             endif
             Fallos := 0
         endif
@@ -77,39 +61,6 @@ endwhile
 resumen_final (X)
 vcp_apagar (X)
 cam_cerrar (X)
-return ()
-end procedure
-
-procedure estado_iniciar (ic: X)
-* Estado de ejecución (claves 's.') y carpetas de registro e imágenes.
-ahora_id (Fecha)
-get_dict_tuple (X, 'log.carpeta', CarpetaLog)
-file_exists (CarpetaLog, Existe)
-if (not Existe)
-    make_dir (CarpetaLog)
-endif
-set_dict_tuple (X, 's.log_fichero', CarpetaLog + '/vision_' + Fecha{0:7} + '.log')
-set_dict_tuple (X, 's.sesion', Fecha)
-set_dict_tuple (X, 's.sock', -1)
-set_dict_tuple (X, 's.acept', -1)
-set_dict_tuple (X, 's.acept_abierto', 0)
-set_dict_tuple (X, 's.conectado', 0)
-set_dict_tuple (X, 's.buf', '')
-set_dict_tuple (X, 's.seq', 0)
-set_dict_tuple (X, 's.t_tx', 0.0)
-set_dict_tuple (X, 's.n_descartes', 0)
-set_dict_tuple (X, 's.n_conexiones', 0)
-set_dict_tuple (X, 's.rtt_n', 0)
-set_dict_tuple (X, 's.rtt_suma', 0.0)
-set_dict_tuple (X, 's.rtt_max', 0.0)
-set_dict_tuple (X, 's.ciclo_visto', -1)
-set_dict_tuple (X, 's.n_ids', 0)
-set_dict_tuple (X, 's.n_piezas', 0)
-set_dict_tuple (X, 's.ms_total', 0)
-set_dict_tuple (X, 's.ventana_abierta', 0)
-for Clase := 0 to 9 by 1
-    set_dict_tuple (X, 's.n_clase_' + Clase, 0)
-endfor
 return ()
 end procedure
 

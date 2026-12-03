@@ -44,11 +44,16 @@
     "reintentos": 3,
     "descartar_frames": 2
   },
+  "disco": {
+    "eje_fila": 648,
+    "eje_col": -376,
+    "sentido": -1
+  },
   "imagenes": {
     "carpeta": "imagenes",
     "ancho_px": 480,
     "calidad": 85,
-    "max": 200
+    "max": 1000
   },
   "log": {
     "carpeta": "logs",
