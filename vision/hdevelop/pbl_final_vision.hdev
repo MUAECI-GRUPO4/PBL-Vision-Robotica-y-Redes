@@ -2673,6 +2673,7 @@
 <l>            Estado := 'inspeccionar'</l>
 <l>        endif</l>
 <l>    elseif (Estado == 'apilar')</l>
+<l>        pieza_resumen (X, P, Clase, ClaseTxt)</l>
 <l>        pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo)</l>
 <l>        if (Fallo == '')</l>
 <l>            Estado := 'fin'</l>
@@ -2707,6 +2708,7 @@
 <c>* Fallo del sistema: la pieza se aparta como INDETERMINADA si el robot aún la puede recibir.</c>
 <l>    Clase := 9</l>
 <l>    ClaseTxt := 'INDETERMINADA'</l>
+<l>    pieza_resumen (X, P, Clase, ClaseTxt)</l>
 <l>    tuple_find (['camara', 'se_movio', 'robot_no_listo', 'tiempo_pieza', 'rechazada'], Motivo, Idx)</l>
 <l>    if (Idx[0] &gt;= 0)</l>
 <l>        pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo2)</l>
@@ -2724,6 +2726,71 @@
 <parameter id="X"/>
 <parameter id="M"/>
 <parameter id="Ciclo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_resumen">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+<par name="Clase" base_type="ctrl" dimension="0"/>
+<par name="ClaseTxt" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Resumen de la pieza ya analizada: al log y sobre la última vista de la ventana.</c>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (P, 'f00', F00)</l>
+<l>get_dict_tuple (P, 'f01', F01)</l>
+<l>get_dict_tuple (P, 'serie', Serie)</l>
+<l>get_dict_tuple (P, 'coinc', Coinc)</l>
+<l>get_dict_tuple (P, 'conf', Conf)</l>
+<l>get_dict_tuple (P, 'vistas', Vistas)</l>
+<l>get_dict_tuple (X, 'vision.score_sello_min', Umbral)</l>
+<l>get_dict_tuple (X, 'vision.serie_esperada', Esperada)</l>
+<l>get_dict_tuple (X, 'vision.conf_min', ConfMin)</l>
+<l>Veredicto := 'NOK'</l>
+<l>Color := 'red'</l>
+<l>if (Clase == 0)</l>
+<l>    Veredicto := 'OK'</l>
+<l>    Color := 'green'</l>
+<l>endif</l>
+<l>T00 := 'NO'</l>
+<l>if (F00 &gt;= Umbral)</l>
+<l>    T00 := 'SI'</l>
+<l>endif</l>
+<l>T01 := 'NO'</l>
+<l>if (F01 &gt;= Umbral)</l>
+<l>    T01 := 'SI'</l>
+<l>endif</l>
+<l>TSerie := 'NO'</l>
+<l>if (Coinc &gt;= strlen(Esperada) and Conf &gt;= ConfMin)</l>
+<l>    TSerie := 'SI'</l>
+<l>endif</l>
+<l>Lineas := ['PIEZA ' + Veredicto + '  (' + ClaseTxt + ')', 'sello 00: ' + T00 + '  (' + F00$'.2f' + ')', 'sello 01: ' + T01 + '  (' + F01$'.2f' + ')', 'serie:    ' + TSerie + '  [' + Serie + '] ' + Coinc + ' de 9, conf ' + Conf$'.2f', 'vistas:   ' + Vistas]</l>
+<l>for I := 0 to |Lineas| - 1 by 1</l>
+<l>    log_msg (X, 'INFO', Id, 'RESUMEN ' + Lineas[I])</l>
+<l>endfor</l>
+<l>get_dict_tuple (X, 'ejecucion.visualizar', Visualizar)</l>
+<l>get_dict_tuple (X, 's.ventana_abierta', Abierta)</l>
+<l>if (Visualizar and Abierta)</l>
+<l>    try</l>
+<l>        get_dict_tuple (X, 's.ventana', Ventana)</l>
+<l>        dev_set_window (Ventana)</l>
+<l>        dev_disp_text (Lineas, 'window', 'bottom', 'left', 'white', ['box_color', 'shadow'], [Color, 'false'])</l>
+<l>    catch (Ex)</l>
+<l>        log_msg (X, 'WARN', Id, 'no se pudo dibujar el resumen (error ' + Ex[0] + ')')</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_resumen">
+<parameters>
+<parameter id="X"/>
+<parameter id="P"/>
+<parameter id="Clase"/>
+<parameter id="ClaseTxt"/>
 </parameters>
 </docu>
 </procedure>

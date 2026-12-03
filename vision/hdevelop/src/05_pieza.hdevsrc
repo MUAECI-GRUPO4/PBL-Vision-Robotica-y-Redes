@@ -355,6 +355,7 @@ while (Estado != 'fin')
             Estado := 'inspeccionar'
         endif
     elseif (Estado == 'apilar')
+        pieza_resumen (X, P, Clase, ClaseTxt)
         pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo)
         if (Fallo == '')
             Estado := 'fin'
@@ -389,6 +390,7 @@ if (Motivo != '')
     * Fallo del sistema: la pieza se aparta como INDETERMINADA si el robot aún la puede recibir.
     Clase := 9
     ClaseTxt := 'INDETERMINADA'
+    pieza_resumen (X, P, Clase, ClaseTxt)
     tuple_find (['camara', 'se_movio', 'robot_no_listo', 'tiempo_pieza', 'rechazada'], Motivo, Idx)
     if (Idx[0] >= 0)
         pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo2)
@@ -401,3 +403,52 @@ endif
 pieza_cerrar (X, P, Clase, ClaseTxt, Motivo)
 return ()
 end procedure
+
+procedure pieza_resumen (ic: X, P, Clase, ClaseTxt)
+* Resumen de la pieza ya analizada: al log y sobre la última vista de la ventana.
+get_dict_tuple (P, 'id', Id)
+get_dict_tuple (P, 'f00', F00)
+get_dict_tuple (P, 'f01', F01)
+get_dict_tuple (P, 'serie', Serie)
+get_dict_tuple (P, 'coinc', Coinc)
+get_dict_tuple (P, 'conf', Conf)
+get_dict_tuple (P, 'vistas', Vistas)
+get_dict_tuple (X, 'vision.score_sello_min', Umbral)
+get_dict_tuple (X, 'vision.serie_esperada', Esperada)
+get_dict_tuple (X, 'vision.conf_min', ConfMin)
+Veredicto := 'NOK'
+Color := 'red'
+if (Clase == 0)
+    Veredicto := 'OK'
+    Color := 'green'
+endif
+T00 := 'NO'
+if (F00 >= Umbral)
+    T00 := 'SI'
+endif
+T01 := 'NO'
+if (F01 >= Umbral)
+    T01 := 'SI'
+endif
+TSerie := 'NO'
+if (Coinc >= strlen(Esperada) and Conf >= ConfMin)
+    TSerie := 'SI'
+endif
+Lineas := ['PIEZA ' + Veredicto + '  (' + ClaseTxt + ')', 'sello 00: ' + T00 + '  (' + F00$'.2f' + ')', 'sello 01: ' + T01 + '  (' + F01$'.2f' + ')', 'serie:    ' + TSerie + '  [' + Serie + '] ' + Coinc + ' de 9, conf ' + Conf$'.2f', 'vistas:   ' + Vistas]
+for I := 0 to |Lineas| - 1 by 1
+    log_msg (X, 'INFO', Id, 'RESUMEN ' + Lineas[I])
+endfor
+get_dict_tuple (X, 'ejecucion.visualizar', Visualizar)
+get_dict_tuple (X, 's.ventana_abierta', Abierta)
+if (Visualizar and Abierta)
+    try
+        get_dict_tuple (X, 's.ventana', Ventana)
+        dev_set_window (Ventana)
+        dev_disp_text (Lineas, 'window', 'bottom', 'left', 'white', ['box_color', 'shadow'], [Color, 'false'])
+    catch (Ex)
+        log_msg (X, 'WARN', Id, 'no se pudo dibujar el resumen (error ' + Ex[0] + ')')
+    endtry
+endif
+return ()
+end procedure
+

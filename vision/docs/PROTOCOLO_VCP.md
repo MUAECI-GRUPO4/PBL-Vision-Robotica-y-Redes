@@ -142,3 +142,6 @@ El robot solo ejecuta cuando `V_CMD_SEQ` cambia respecto a la copia que guardó.
 | `V_GRADOS` | REAL | visión → robot | grados a girar (ROTAR) |
 | `V_CLASE` | INT | visión → robot | 0..4, 9: montón de destino (APILAR) |
 | `V_CMD_SEQ` | INT | visión → robot | identificador de orden; **se escribe el último** |
+| `V_LATIDO` | INT | robot → visión | contador que el robot sube cada ≤ 0,5 s mientras corre su programa; el puente lo usa para calcular `edad_ms` (si no cambia, el dato envejece y la fase pasa a `DESCONOCIDO`) |
+
+Implementación mínima de prueba: `puente/` (`puente_kvp.py`, sin TLS ni servidor central) y `puente/G4_VISION.src` (lado KRL).
