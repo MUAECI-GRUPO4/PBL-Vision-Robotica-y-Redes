@@ -2,8 +2,8 @@ export function construirEscena(THREE, scene) {
   const ANCLAS = {
     recogida: new THREE.Vector3(1.14, -0.30, 0.80),
     camara: new THREE.Vector3(1.50, -0.50, 1.30),
-    pilaOK: new THREE.Vector3(-1.17, -0.07, 0.41),
-    pilaNOK: new THREE.Vector3(-1.17, -0.33, 0.41)
+    pilaOK: new THREE.Vector3(0.527, -1.224, 0.41),
+    pilaNOK: new THREE.Vector3(0.754, -1.098, 0.41)
   };
 
   const matChapa = new THREE.MeshStandardMaterial({ color: 0xe9e7df, roughness: 0.45, metalness: 0.15 });
@@ -353,7 +353,8 @@ export function construirEscena(THREE, scene) {
 
   function crearEstacionHerramientas() {
     const g = etiquetar(new THREE.Group(), 'estacion_herramientas', 'Estación de herramientas');
-    g.position.set(-1.5, -0.2, 0);
+    g.position.set(0.8, -1.45, 0);
+    g.rotation.z = 2.0750;
 
     const perfilBase = new THREE.Shape();
     perfilBase.moveTo(-0.22, 0);
@@ -580,7 +581,7 @@ export function construirEscena(THREE, scene) {
     const g = etiquetar(new THREE.Group(), 'cables_suelo', 'Cables de suelo');
     g.add(crearCable([[-0.35, -0.18, 0.03], [0.3, -0.9, 0.015], [1.0, -1.4, 0.015], [1.5, -1.7, 0.03]], 0.012, 0x181a1d));
     g.add(crearCable([[-0.32, -0.26, 0.03], [0.4, -1.0, 0.014], [1.1, -1.5, 0.014], [1.6, -1.8, 0.03]], 0.010, 0x2e8b57));
-    g.add(crearCable([[-0.38, -0.05, 0.03], [-0.75, -0.1, 0.015], [-1.1, -0.15, 0.015], [-1.32, -0.2, 0.03]], 0.013, 0x181a1d));
+    g.add(crearCable([[0.2, -0.45, 0.03], [0.4, -0.9, 0.015], [0.65, -1.2, 0.015], [0.75, -1.4, 0.03]], 0.013, 0x181a1d));
     g.add(crearCable([[2.4, -1.5, 0.02], [2.5, -1.1, 0.014], [2.45, -0.8, 0.014], [2.4, -0.52, 0.02]], 0.010, 0x1b6ca8));
     g.add(crearCable([[-0.10, 0.35, 0.02], [0.0, 0.8, 0.014], [0.2, 1.1, 0.014], [0.3, 1.35, 0.02]], 0.011, 0x181a1d));
     return g;

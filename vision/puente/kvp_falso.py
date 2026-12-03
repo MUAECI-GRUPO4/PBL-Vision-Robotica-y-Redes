@@ -89,7 +89,7 @@ def robot_g4(t_pick, t_giro, t_apilar, fase_c_cero):
 HOME = [0.0, -90.0, 90.0, 0.0, 0.0, 0.0]
 EJES = list(HOME)
 POSES = {"pick": [14.7, -67.9, 76.9, 0.0, 81.0], "camara": [18.4, -65.7, 65.2, 0.0, 0.5],
-         "ok": [176.6, -60.3, 91.3, 0.0, 59.0], "nok": [164.2, -57.1, 86.2, 0.0, 60.9]}
+         "ok": [66.7, -48.1, 70.9, 0.0, 67.1], "nok": [55.5, -48.1, 71.0, 0.0, 67.1]}
 
 
 def fase_actual():
@@ -99,6 +99,9 @@ def fase_actual():
             e = int(VARS["ESTADO_G4"])
             return min(e, 3), (0 if e == 3 else 1)
         return int(VARS["V_FASE"]), int(VARS["V_CLASE"])
+
+
+VEL = [0.0] * 6
 
 
 def simular_ejes(vel=45.0, paso=0.02):
@@ -115,7 +118,9 @@ def simular_ejes(vel=45.0, paso=0.02):
         objetivo = pose + [a6 if fase else 0.0]
         with lock:
             for i, o in enumerate(objetivo):
-                EJES[i] += max(-vel * paso, min(vel * paso, o - EJES[i]))
+                d = max(-vel * paso, min(vel * paso, o - EJES[i]))
+                EJES[i] += d
+                VEL[i] = d / paso
         time.sleep(paso)
 
 
@@ -123,6 +128,19 @@ def axis_act():
     with lock:
         a = ", ".join(f"A{i + 1} {v:.4f}" for i, v in enumerate(EJES))
     return "{E6AXIS: " + a + ", E1 0.0000, E2 0.0000, E3 0.0000, E4 0.0000, E5 0.0000, E6 0.0000}"
+
+
+def vel_axis_act():
+    with lock:
+        return "{E6AXIS: " + ", ".join(f"A{i + 1} {abs(v) / 45.0 * 100:.1f}" for i, v in enumerate(VEL)) + "}"
+
+
+def vel_act():
+    with lock:
+        return f"{max(abs(v) for v in VEL) / 45.0 * 0.5:.3f}"
+
+
+SISTEMA = {"$AXIS_ACT": axis_act, "$VEL_AXIS_ACT": vel_axis_act, "$VEL_ACT": vel_act}
 
 
 class H(socketserver.BaseRequestHandler):
@@ -143,11 +161,11 @@ class H(socketserver.BaseRequestHandler):
                 modo = c[0]
                 ln = struct.unpack(">H", c[1:3])[0]
                 nombre = c[3:3 + ln].decode()
-                ok = nombre in VARS or nombre == "$AXIS_ACT"
+                ok = nombre in VARS or nombre in SISTEMA
                 if modo == 1 and ok and nombre in VARS:
                     lv = struct.unpack(">H", c[3 + ln:5 + ln])[0]
                     put(nombre, c[5 + ln:5 + ln + lv].decode())
-                val = (axis_act() if nombre == "$AXIS_ACT" else get(nombre)).encode() if ok else b""
+                val = (SISTEMA[nombre]() if nombre in SISTEMA else get(nombre)).encode() if ok else b""
                 cuerpo = bytes([modo]) + struct.pack(">H", len(val)) + val + bytes([0, 1, 1 if ok else 0])
                 self.request.sendall(struct.pack(">HH", rid, len(cuerpo)) + cuerpo)
         except OSError:

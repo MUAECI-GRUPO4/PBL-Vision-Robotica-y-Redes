@@ -99,6 +99,7 @@ def main():
               and [e["angulo"] for e in imgs] == [15.0 * i for i in range(24)])
         check("SSE: enlace HALCON a true", any(e["t"] == "enlace" and e["halcon"] for e in ev))
         ejes = [e for e in ev if e["t"] == "ejes" and e["a"]]
+        check("SSE: ejes con velocidades (°/s, % y m/s del controlador)", any(e.get("v") and len(e["v"]) == 6 and e.get("vp") and isinstance(e.get("tcp"), float) for e in ev if e["t"] == "ejes"))
         check("SSE: ejes reales de 6 valores y se mueven", len(ejes) > 3 and all(len(e["a"]) == 6 for e in ejes)
               and len({tuple(e["a"]) for e in ejes}) > 3)
         check("SSE: fases con estado_g4", any(e["t"] == "fase" and e["estado_g4"] == 1 for e in ev))

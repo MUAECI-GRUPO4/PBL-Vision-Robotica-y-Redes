@@ -47,7 +47,9 @@ const el = {
   discoHalconImg: $('disco-halcon-img'),
   eventosCount: $('eventos-count'),
   listaEventos: $('lista-eventos'),
-  ejesOut: Array.from({ length: 6 }, (_, i) => $(`eje-${i}`))
+  ejesOut: Array.from({ length: 6 }, (_, i) => $(`eje-${i}`)),
+  velOut: Array.from({ length: 6 }, (_, i) => $(`vel-${i}`)),
+  velTcp: $('vel-tcp-val')
 };
 
 const ctxDisco = el.cDisco.getContext('2d');
@@ -55,6 +57,9 @@ const ctxDisco = el.cDisco.getContext('2d');
 const estado = {
   ejesObjetivo: [...HOME],
   ejesActual: [...HOME],
+  ejesDesde: [...HOME],
+  tMuestra: 0,
+  durMuestra: 125,
   sinEjes: true,
   piezaId: null,
   vistas: [],
@@ -204,11 +209,10 @@ renderer.render(scene, camera);
 
 let ultimoFrame = performance.now();
 renderer.setAnimationLoop(ahora => {
-  const dt = Math.min((ahora - ultimoFrame) / 1000, 0.1);
   ultimoFrame = ahora;
-  const k = 1 - Math.exp(-dt * 8);
+  const f = Math.min(1, (ahora - estado.tMuestra) / estado.durMuestra);
   for (let i = 0; i < 6; i++) {
-    estado.ejesActual[i] += (estado.ejesObjetivo[i] - estado.ejesActual[i]) * k;
+    estado.ejesActual[i] = estado.ejesDesde[i] + (estado.ejesObjetivo[i] - estado.ejesDesde[i]) * f;
     aplicar(i, estado.ejesActual[i]);
   }
   controls.update();
@@ -231,15 +235,39 @@ function actualizarEnlace(enlace) {
   marcarBadge(el.badgeRobot, Boolean(enlace.robot));
 }
 
-function actualizarEjes(a) {
+function mostrarVelocidades(ev) {
+  const v = ev && Array.isArray(ev.v) && ev.v.length === 6 ? ev.v : null;
+  const vp = ev && Array.isArray(ev.vp) && ev.vp.length === 6 ? ev.vp : null;
+  for (let i = 0; i < 6; i++) {
+    el.velOut[i].textContent = vp ? `${Number(vp[i]).toFixed(0)} %` : v ? `${Math.abs(v[i]).toFixed(0)} °/s` : '— °/s';
+  }
+  const tcp = ev && typeof ev.tcp === 'number' ? ev.tcp : null;
+  el.velTcp.textContent = tcp === null ? (v ? `${Math.max(...v.map(Math.abs)).toFixed(0)} °/s (eje más rápido)` : '—') : `${tcp.toFixed(2)} m/s`;
+}
+
+let ultimaMuestra = 0;
+function actualizarEjes(a, ev) {
   if (Array.isArray(a) && a.length === 6) {
+    const ahora = performance.now();
+    const nuevos = a.map(Number);
+    const primera = estado.sinEjes;
     estado.sinEjes = false;
-    estado.ejesObjetivo = a.map(Number);
+    estado.ejesDesde = primera ? [...nuevos] : [...estado.ejesActual];
+    estado.ejesObjetivo = nuevos;
+    estado.durMuestra = primera || !ultimaMuestra ? 1 : Math.min(400, Math.max(40, ahora - ultimaMuestra));
+    estado.tMuestra = ahora;
+    ultimaMuestra = ahora;
     el.avisoEjes.classList.add('oculto');
+    mostrarVelocidades(ev);
   } else {
     estado.sinEjes = true;
+    ultimaMuestra = 0;
+    estado.ejesDesde = [...estado.ejesActual];
     estado.ejesObjetivo = [...HOME];
+    estado.tMuestra = performance.now();
+    estado.durMuestra = 600;
     el.avisoEjes.classList.remove('oculto');
+    mostrarVelocidades(null);
   }
 }
 
@@ -503,7 +531,7 @@ function manejarEvento(ev) {
       estado.gradosPaso = ev.grados_paso || 15;
       actualizarEnlace(ev.enlace);
       actualizarFase(ev);
-      actualizarEjes(ev.ejes);
+      actualizarEjes(ev.ejes, ev.vel);
       actualizarKpi(ev.kpi);
       limpiarPieza();
       ocultarVeredicto();
@@ -533,7 +561,7 @@ function manejarEvento(ev) {
       actualizarEnlace(ev);
       break;
     case 'ejes':
-      actualizarEjes(ev.a);
+      actualizarEjes(ev.a, ev);
       break;
     case 'fase':
       actualizarFase(ev);

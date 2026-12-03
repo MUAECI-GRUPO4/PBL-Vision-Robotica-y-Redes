@@ -40,6 +40,7 @@ class Hub:
         self.conexiones_halcon = 0
         self.fase, self.ciclo, self.angulo, self.estado_g4 = "DESCONOCIDO", 0, 0.0, None
         self.ejes = None
+        self.vel = None
         self.pieza = None
         self.ultimas = deque(maxlen=20)
         self.kpi = {"piezas": 0, "buenas": 0, "malas": 0, "ultimo_ms": 0}
@@ -49,7 +50,7 @@ class Hub:
 
     def _snapshot(self):
         return {"t": "snapshot", "enlace": dict(self.enlace), "fase": self.fase, "ciclo": self.ciclo,
-                "angulo": self.angulo, "estado_g4": self.estado_g4, "ejes": self.ejes,
+                "angulo": self.angulo, "estado_g4": self.estado_g4, "ejes": self.ejes, "vel": self.vel,
                 "pieza": None if self.pieza is None else {**self.pieza, "vistas": list(self.pieza["vistas"])},
                 "ultimas": list(self.ultimas), "kpi": dict(self.kpi), "eventos": list(self.eventos),
                 "disco": self.disco, "grados_paso": self.grados_paso}
@@ -102,15 +103,18 @@ class Hub:
             self.conexiones_halcon = max(0, self.conexiones_halcon + delta)
             self._cambiar_enlace("halcon", self.conexiones_halcon > 0)
 
-    def robot(self, vivo, ejes=None, estado_g4=None, fase=None):
-        """Lo que lee Telemetria. `ejes` None = no hay lectura de ejes (no cambia nada si `vivo` es False)."""
+    def robot(self, vivo, ejes=None, estado_g4=None, fase=None, vel=None):
+        """Lo que lee Telemetria. `ejes` None = no hay lectura de ejes (no cambia nada si `vivo` es False).
+        `vel` = {v: °/s por eje, vp: % por eje del controlador, tcp: m/s} o None."""
         with self.lock:
             self._cambiar_enlace("robot", vivo)
             if not vivo:
                 return
-            if ejes != self.ejes:
+            if ejes != self.ejes or (vel is not None and vel != self.vel):
                 self.ejes = ejes
-                self._publicar({"t": "ejes", "a": ejes, "ts": ts()})
+                if vel is not None:
+                    self.vel = vel
+                self._publicar({"t": "ejes", "a": ejes, "ts": ts(), **(self.vel or {})})
             if fase is not None and (fase != self.fase or estado_g4 != self.estado_g4):
                 self.fase, self.estado_g4 = fase, estado_g4
                 self._publicar({"t": "fase", "fase": fase, "ciclo": self.ciclo, "angulo": self.angulo,

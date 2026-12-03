@@ -172,9 +172,9 @@ Cada evento es una línea `data: {json}` con campo `t`:
 
 | `t` | Campos | Cuándo |
 |---|---|---|
-| `snapshot` | `enlace {halcon, robot}`, `fase`, `ciclo`, `angulo`, `ejes` (6 grados o `null`), `pieza` (`null` o `{pieza, ciclo, vistas: [eventos imagen]}`), `ultimas` (hasta 20 `pieza_fin`), `kpi {piezas, buenas, malas, ultimo_ms}`, `eventos` (hasta 200), `disco {eje_fila, eje_col, sentido}` (`null` si no se pudo leer), `grados_paso` | primero, al conectar |
+| `snapshot` | `enlace {halcon, robot}`, `fase`, `ciclo`, `angulo`, `ejes` (6 grados o `null`), `vel` (`{v, vp, tcp}` o `null`), `pieza` (`null` o `{pieza, ciclo, vistas: [eventos imagen]}`), `ultimas` (hasta 20 `pieza_fin`), `kpi {piezas, buenas, malas, ultimo_ms}`, `eventos` (hasta 200), `disco {eje_fila, eje_col, sentido}` (`null` si no se pudo leer), `grados_paso` | primero, al conectar |
 | `enlace` | `halcon`, `robot` (bool) | HALCON conecta o se cae; el robot responde o no |
-| `ejes` | `a` (A1..A6, grados), `ts` | ~4 Hz mientras se lean `$AXIS_ACT` |
+| `ejes` | `a` (A1..A6, grados de `$AXIS_ACT`), `v` (°/s por eje, calculado entre dos lecturas), `vp` (% por eje de `$VEL_AXIS_ACT`, si se lee), `tcp` (m/s de `$VEL_ACT`, si se lee), `ts` | ~8 Hz mientras se lean `$AXIS_ACT`; velocidades del controlador a 2 Hz. El modelo 3D solo usa estos datos, interpolando entre lecturas reales |
 | `fase` | `fase` (`LIBRE`, `EN_POSICION`, `MOVIENDO`, `APILANDO`, `DESCONOCIDO`), `ciclo`, `angulo`, `estado_g4` (0-4 o `null`) | al cambiar |
 | `pieza_ini` | `pieza`, `ciclo`, `ts` | HALCON manda `pieza_ini` |
 | `imagen` | `pieza`, `paso`, `angulo`, `f00`, `f01`, `serie`, `coinc`, `conf`, `ms`, `ancho`, `alto`, `url` (`/img/<fichero>`; `""` si HALCON no guardó) | HALCON manda `imagen` |

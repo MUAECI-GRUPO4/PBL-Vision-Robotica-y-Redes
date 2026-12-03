@@ -49,3 +49,6 @@ python3 tools/crear_defectos.py          # regenera sim/fotos/ y sim/escenarios/
 cd informe && tectonic informe.tex
 ```
 Trampas de HDevelop y medidas: `docs/HALLAZGOS.md`.
+
+- **Robot 3D = datos del robot:** la página mueve el modelo solo con `$AXIS_ACT` (8 Hz), interpolando entre lecturas reales (sin suavizado inventado), y muestra las velocidades: °/s entre lecturas, % por eje de `$VEL_AXIS_ACT` y m/s de `$VEL_ACT` (2 Hz). Los dos nombres de velocidad y su formato real están **sin verificar** en el KRC4 (`5_probar_ejes.bat` los imprime); si no se leen, se muestran los °/s calculados.
+- **Escena:** el apilador (soporte de herramientas) está en la esquina diagonal derecha del robot, mirando hacia él; las pilas OK/NOK están sobre su zona plana.
