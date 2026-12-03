@@ -1,0 +1,151 @@
+* =====================================================================
+* PRUEBA MANUAL: cámara directa + procesado, girando el robot a mano.
+*
+* Clic izquierdo en la ventana: captura una imagen (cámara GigE o, con camara.modo='archivo', el
+* fichero de la configuración), la procesa y muestra «00», «01» y número de serie. Se acumula lo visto
+* en la pieza. Clic derecho: pieza nueva. Clic central: salir. Entre capturas, gira el robot a mano.
+* Cada captura se guarda en bruto en manual.carpeta_capturas (sirve para ajustar plantillas y umbrales).
+* manual.imagenes = carpeta: sin cámara, cada clic izquierdo analiza la siguiente imagen guardada
+* (nombres AAAAMMDD-HHMMSS-...png, en orden y volviendo a empezar). Vacío = cámara.
+* manual.entrada='guion' sustituye los clics por la secuencia de manual.guion (c capturar, n nueva,
+* s salir, separadas por comas): es lo que usan las pruebas automáticas.
+* Mismos modelos y misma config/vision.json que el programa completo.
+* =====================================================================
+
+procedure main()
+dev_update_off ()
+arrancar ('manual', X, M, Carpeta, Ok)
+if (not Ok)
+    return ()
+endif
+get_dict_tuple (X, 'manual.imagenes', Origen)
+if (Origen != '')
+    set_dict_tuple (X, 'camara.modo', 'archivo')
+    tuple_regexp_test (Origen, '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)
+    if (not EsAbsoluta)
+        Origen := Carpeta + '/' + Origen
+    endif
+    Lista := []
+    try
+        list_files (Origen, 'files', Todos)
+        tuple_regexp_select (Todos, '[0-9]{8}-[0-9]{6}-[^/\\\\]*[.]png$', Lista)
+        tuple_sort (Lista, Lista)
+    catch (Ex)
+    endtry
+    if (|Lista| == 0)
+        log_msg (X, 'ERROR', '', 'no hay imágenes en ' + Origen)
+        return ()
+    endif
+    set_dict_tuple (X, 's.imagenes', Lista)
+    log_msg (X, 'INFO', '', 'sin cámara: ' + |Lista| + ' imágenes de ' + Origen)
+endif
+cam_abrir (X, CamOk)
+if (not CamOk)
+    return ()
+endif
+get_dict_tuple (X, 'manual.entrada', Entrada)
+if (Entrada == 'ventana')
+    dev_open_window (0, 0, 1000, 800, 'black', Ventana)
+    set_display_font (Ventana, 14, 'mono', 'true', 'false')
+    set_dict_tuple (X, 's.ventana', Ventana)
+    set_dict_tuple (X, 's.ventana_abierta', 1)
+    dev_disp_text (['Clic izquierdo: capturar', 'Clic derecho: pieza nueva', 'Clic central: salir'], 'window', 'top', 'left', 'white', 'box', 'true')
+endif
+pieza_crear (X, 0, P)
+NCaptura := 0
+Fin := 0
+while (not Fin)
+    manual_orden (X, Orden)
+    if (Orden == 's')
+        Fin := 1
+    elseif (Orden == 'n')
+        pieza_crear (X, 0, P)
+        NCaptura := 0
+        get_dict_tuple (P, 'id', Id)
+        log_msg (X, 'INFO', Id, 'pieza nueva')
+    else
+        manual_captura (X, M, P, NCaptura)
+        NCaptura := NCaptura + 1
+    endif
+endwhile
+cam_cerrar (X)
+log_msg (X, 'INFO', '', 'prueba manual terminada')
+return ()
+end procedure
+
+procedure manual_orden (ic: X; oc: Orden)
+* Siguiente orden del operador: 'c' capturar, 'n' pieza nueva, 's' salir.
+get_dict_tuple (X, 'manual.entrada', Entrada)
+Orden := 's'
+if (Entrada == 'ventana')
+    try
+        get_dict_tuple (X, 's.ventana', Ventana)
+        get_mbutton (Ventana, Fila, Columna, Boton)
+        if (Boton == 1)
+            Orden := 'c'
+        elseif (Boton == 4)
+            Orden := 'n'
+        endif
+    catch (Ex)
+        * ventana cerrada: se sale
+    endtry
+else
+    get_dict_tuple (X, 'manual.guion', Guion)
+    tuple_split (Guion, ',', Pasos)
+    get_dict_tuple (X, 's.guion_i', I)
+    if (I < |Pasos|)
+        Orden := Pasos[I]
+        set_dict_tuple (X, 's.guion_i', I + 1)
+    endif
+endif
+return ()
+end procedure
+
+procedure manual_captura (ic: X, M, P, NCaptura)
+* Una captura: imagen (cámara o siguiente guardada), en bruto al disco si es de cámara, análisis, acumulado y pantalla.
+get_dict_tuple (P, 'id', Id)
+get_dict_tuple (X, 'manual.imagenes', Origen)
+if (Origen != '')
+    get_dict_tuple (X, 's.imagenes', Lista)
+    get_dict_tuple (X, 's.imagen_i', I)
+    Fichero := Lista[I % |Lista|]
+    set_dict_tuple (X, 's.imagen_i', I + 1)
+    set_dict_tuple (X, 'camara.fichero', Fichero)
+endif
+cam_capturar (Imagen, X, Ok)
+if (not Ok)
+    log_msg (X, 'ERROR', Id, 'no se pudo capturar la imagen')
+    return ()
+endif
+if (Origen == '')
+    get_dict_tuple (X, 'manual.carpeta_capturas', Carpeta)
+    file_exists (Carpeta, Existe)
+    if (not Existe)
+        make_dir (Carpeta)
+    endif
+    Fichero := Carpeta + '/' + Id + '_' + NCaptura$'02d' + '.png'
+    try
+        write_image (Imagen, 'png', 0, Fichero)
+    catch (Ex)
+        log_msg (X, 'WARN', Id, 'no se pudo guardar la captura en bruto (error ' + Ex[0] + ')')
+    endtry
+endif
+analizar_vista (Imagen, ContSellos, CajaSerie, X, M, R)
+pieza_incorporar (P, R)
+pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa, Ok00, Ok01, SerieOk)
+get_dict_tuple (R, 'f00', S0)
+get_dict_tuple (R, 'f01', S1)
+get_dict_tuple (R, 'serie', Serie)
+get_dict_tuple (R, 'coinc', Coinc)
+get_dict_tuple (R, 'conf', Conf)
+get_dict_tuple (R, 'ms', Ms)
+get_dict_tuple (P, 'f00', A00)
+get_dict_tuple (P, 'f01', A01)
+get_dict_tuple (P, 'coinc', ACoinc)
+get_dict_tuple (X, 'vision.score_sello_min', Umbral)
+log_msg (X, 'INFO', Id, 'captura ' + NCaptura + ': 00=' + S0$'.2f' + ' 01=' + S1$'.2f' + ' serie=[' + Serie + '] coinc=' + Coinc + ' conf=' + Conf$'.2f' + ' ' + Ms + ' ms -> ' + Fichero + ' | acumulado: ' + ClaseTxt + ' faltan [' + Faltan + ']')
+tuple_regexp_match (Fichero, '[^/\\\\]+$', Nombre)
+Lineas := ['Pieza ' + Id + '  captura ' + NCaptura + '  ' + Nombre, 'esta imagen:  00 ' + S0$'.2f' + '   01 ' + S1$'.2f' + '   serie ' + Serie + ' (' + Coinc + ' de 9)', 'acumulado:    00 ' + A00$'.2f' + '   01 ' + A01$'.2f' + '   serie ' + ACoinc + ' de 9', 'resultado de momento: ' + ClaseTxt, 'faltan: ' + Faltan + '     (umbral sellos ' + Umbral$'.2f' + ')']
+ui_mostrar (Imagen, ContSellos, CajaSerie, X, Lineas)
+return ()
+end procedure

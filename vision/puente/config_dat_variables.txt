@@ -1,0 +1,12 @@
+; Pegar en $config.dat (KRC:\R1\SYSTEM), dentro del DEFDAT, antes de ENDDAT.
+; Las escribe el robot (HALCON las lee a través del puente):
+DECL INT V_FASE=0
+DECL INT V_CICLO=0
+DECL INT V_SEQ_HECHO=0
+DECL REAL V_ANGULO=0.0
+DECL INT V_LATIDO=0
+; Las escribe el puente (el robot las lee):
+DECL INT V_CMD=0
+DECL REAL V_GRADOS=0.0
+DECL INT V_CLASE=0
+DECL INT V_CMD_SEQ=0

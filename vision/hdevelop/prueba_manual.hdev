@@ -1,0 +1,2936 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="26.05.0.0">
+<procedure name="main">
+<interface/>
+<body>
+<l>dev_update_off ()</l>
+<l>arrancar ('manual', X, M, Carpeta, Ok)</l>
+<l>if (not Ok)</l>
+<l>    return ()</l>
+<l>endif</l>
+<l>get_dict_tuple (X, 'manual.imagenes', Origen)</l>
+<l>if (Origen != '')</l>
+<l>    set_dict_tuple (X, 'camara.modo', 'archivo')</l>
+<l>    tuple_regexp_test (Origen, '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)</l>
+<l>    if (not EsAbsoluta)</l>
+<l>        Origen := Carpeta + '/' + Origen</l>
+<l>    endif</l>
+<l>    Lista := []</l>
+<l>    try</l>
+<l>        list_files (Origen, 'files', Todos)</l>
+<l>        tuple_regexp_select (Todos, '[0-9]{8}-[0-9]{6}-[^/\\\\]*[.]png$', Lista)</l>
+<l>        tuple_sort (Lista, Lista)</l>
+<l>    catch (Ex)</l>
+<l>    endtry</l>
+<l>    if (|Lista| == 0)</l>
+<l>        log_msg (X, 'ERROR', '', 'no hay imágenes en ' + Origen)</l>
+<l>        return ()</l>
+<l>    endif</l>
+<l>    set_dict_tuple (X, 's.imagenes', Lista)</l>
+<l>    log_msg (X, 'INFO', '', 'sin cámara: ' + |Lista| + ' imágenes de ' + Origen)</l>
+<l>endif</l>
+<l>cam_abrir (X, CamOk)</l>
+<l>if (not CamOk)</l>
+<l>    return ()</l>
+<l>endif</l>
+<l>get_dict_tuple (X, 'manual.entrada', Entrada)</l>
+<l>if (Entrada == 'ventana')</l>
+<l>    dev_open_window (0, 0, 1000, 800, 'black', Ventana)</l>
+<l>    set_display_font (Ventana, 14, 'mono', 'true', 'false')</l>
+<l>    set_dict_tuple (X, 's.ventana', Ventana)</l>
+<l>    set_dict_tuple (X, 's.ventana_abierta', 1)</l>
+<l>    dev_disp_text (['Clic izquierdo: capturar', 'Clic derecho: pieza nueva', 'Clic central: salir'], 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>endif</l>
+<l>pieza_crear (X, 0, P)</l>
+<l>NCaptura := 0</l>
+<l>Fin := 0</l>
+<l>while (not Fin)</l>
+<l>    manual_orden (X, Orden)</l>
+<l>    if (Orden == 's')</l>
+<l>        Fin := 1</l>
+<l>    elseif (Orden == 'n')</l>
+<l>        pieza_crear (X, 0, P)</l>
+<l>        NCaptura := 0</l>
+<l>        get_dict_tuple (P, 'id', Id)</l>
+<l>        log_msg (X, 'INFO', Id, 'pieza nueva')</l>
+<l>    else</l>
+<l>        manual_captura (X, M, P, NCaptura)</l>
+<l>        NCaptura := NCaptura + 1</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>cam_cerrar (X)</l>
+<l>log_msg (X, 'INFO', '', 'prueba manual terminada')</l>
+<l>return ()</l>
+</body>
+<docu id="main">
+<parameters>
+</parameters>
+</docu>
+</procedure>
+<procedure name="manual_orden">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Orden" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Siguiente orden del operador: 'c' capturar, 'n' pieza nueva, 's' salir.</c>
+<l>get_dict_tuple (X, 'manual.entrada', Entrada)</l>
+<l>Orden := 's'</l>
+<l>if (Entrada == 'ventana')</l>
+<l>    try</l>
+<l>        get_dict_tuple (X, 's.ventana', Ventana)</l>
+<l>        get_mbutton (Ventana, Fila, Columna, Boton)</l>
+<l>        if (Boton == 1)</l>
+<l>            Orden := 'c'</l>
+<l>        elseif (Boton == 4)</l>
+<l>            Orden := 'n'</l>
+<l>        endif</l>
+<l>    catch (Ex)</l>
+<c>* ventana cerrada: se sale</c>
+<l>    endtry</l>
+<l>else</l>
+<l>    get_dict_tuple (X, 'manual.guion', Guion)</l>
+<l>    tuple_split (Guion, ',', Pasos)</l>
+<l>    get_dict_tuple (X, 's.guion_i', I)</l>
+<l>    if (I &lt; |Pasos|)</l>
+<l>        Orden := Pasos[I]</l>
+<l>        set_dict_tuple (X, 's.guion_i', I + 1)</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="manual_orden">
+<parameters>
+<parameter id="X"/>
+<parameter id="Orden"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="manual_captura">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="M" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+<par name="NCaptura" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Una captura: imagen (cámara o siguiente guardada), en bruto al disco si es de cámara, análisis, acumulado y pantalla.</c>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (X, 'manual.imagenes', Origen)</l>
+<l>if (Origen != '')</l>
+<l>    get_dict_tuple (X, 's.imagenes', Lista)</l>
+<l>    get_dict_tuple (X, 's.imagen_i', I)</l>
+<l>    Fichero := Lista[I % |Lista|]</l>
+<l>    set_dict_tuple (X, 's.imagen_i', I + 1)</l>
+<l>    set_dict_tuple (X, 'camara.fichero', Fichero)</l>
+<l>endif</l>
+<l>cam_capturar (Imagen, X, Ok)</l>
+<l>if (not Ok)</l>
+<l>    log_msg (X, 'ERROR', Id, 'no se pudo capturar la imagen')</l>
+<l>    return ()</l>
+<l>endif</l>
+<l>if (Origen == '')</l>
+<l>    get_dict_tuple (X, 'manual.carpeta_capturas', Carpeta)</l>
+<l>    file_exists (Carpeta, Existe)</l>
+<l>    if (not Existe)</l>
+<l>        make_dir (Carpeta)</l>
+<l>    endif</l>
+<l>    Fichero := Carpeta + '/' + Id + '_' + NCaptura$'02d' + '.png'</l>
+<l>    try</l>
+<l>        write_image (Imagen, 'png', 0, Fichero)</l>
+<l>    catch (Ex)</l>
+<l>        log_msg (X, 'WARN', Id, 'no se pudo guardar la captura en bruto (error ' + Ex[0] + ')')</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>analizar_vista (Imagen, ContSellos, CajaSerie, X, M, R)</l>
+<l>pieza_incorporar (P, R)</l>
+<l>pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa, Ok00, Ok01, SerieOk)</l>
+<l>get_dict_tuple (R, 'f00', S0)</l>
+<l>get_dict_tuple (R, 'f01', S1)</l>
+<l>get_dict_tuple (R, 'serie', Serie)</l>
+<l>get_dict_tuple (R, 'coinc', Coinc)</l>
+<l>get_dict_tuple (R, 'conf', Conf)</l>
+<l>get_dict_tuple (R, 'ms', Ms)</l>
+<l>get_dict_tuple (P, 'f00', A00)</l>
+<l>get_dict_tuple (P, 'f01', A01)</l>
+<l>get_dict_tuple (P, 'coinc', ACoinc)</l>
+<l>get_dict_tuple (X, 'vision.score_sello_min', Umbral)</l>
+<l>log_msg (X, 'INFO', Id, 'captura ' + NCaptura + ': 00=' + S0$'.2f' + ' 01=' + S1$'.2f' + ' serie=[' + Serie + '] coinc=' + Coinc + ' conf=' + Conf$'.2f' + ' ' + Ms + ' ms -&gt; ' + Fichero + ' | acumulado: ' + ClaseTxt + ' faltan [' + Faltan + ']')</l>
+<l>tuple_regexp_match (Fichero, '[^/\\\\]+$', Nombre)</l>
+<l>Lineas := ['Pieza ' + Id + '  captura ' + NCaptura + '  ' + Nombre, 'esta imagen:  00 ' + S0$'.2f' + '   01 ' + S1$'.2f' + '   serie ' + Serie + ' (' + Coinc + ' de 9)', 'acumulado:    00 ' + A00$'.2f' + '   01 ' + A01$'.2f' + '   serie ' + ACoinc + ' de 9', 'resultado de momento: ' + ClaseTxt, 'faltan: ' + Faltan + '     (umbral sellos ' + Umbral$'.2f' + ')']</l>
+<l>ui_mostrar (Imagen, ContSellos, CajaSerie, X, Lineas)</l>
+<l>return ()</l>
+</body>
+<docu id="manual_captura">
+<parameters>
+<parameter id="X"/>
+<parameter id="M"/>
+<parameter id="P"/>
+<parameter id="NCaptura"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="ahora_iso">
+<interface>
+<oc>
+<par name="Texto" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Hora local ISO-8601 con milisegundos: 2026-11-17T18:48:02.192</c>
+<l>get_system_time (MS, S, Mi, H, D, YD, Mo, A)</l>
+<l>Texto := A$'04d' + '-' + Mo$'02d' + '-' + D$'02d' + 'T' + H$'02d' + ':' + Mi$'02d' + ':' + S$'02d' + '.' + MS$'03d'</l>
+<l>return ()</l>
+</body>
+<docu id="ahora_iso">
+<parameters>
+<parameter id="Texto"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="ahora_id">
+<interface>
+<oc>
+<par name="Texto" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Fecha y hora compactas para identificadores: 20261117-184802</c>
+<l>get_system_time (MS, S, Mi, H, D, YD, Mo, A)</l>
+<l>Texto := A$'04d' + Mo$'02d' + D$'02d' + '-' + H$'02d' + Mi$'02d' + S$'02d'</l>
+<l>return ()</l>
+</body>
+<docu id="ahora_id">
+<parameters>
+<parameter id="Texto"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="json_esc">
+<interface>
+<ic>
+<par name="Valor" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Esc" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Texto seguro para ir entre comillas en JSON: lo no imprimible pasa a '?', y se escapan \ y "</c>
+<l>tuple_regexp_replace (Valor, ['[^ -~]', 'replace_all'], '?', Limpio)</l>
+<l>tuple_regexp_replace (Limpio, ['(["\\\\])', 'replace_all'], '\\$1', Esc)</l>
+<l>return ()</l>
+</body>
+<docu id="json_esc">
+<parameters>
+<parameter id="Valor"/>
+<parameter id="Esc"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="kv_t">
+<interface>
+<ic>
+<par name="Clave" base_type="ctrl" dimension="0"/>
+<par name="Valor" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Par" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Par JSON de texto con coma inicial: ,"clave":"valor"</c>
+<l>json_esc (Valor, Esc)</l>
+<l>Par := ',"' + Clave + '":"' + Esc + '"'</l>
+<l>return ()</l>
+</body>
+<docu id="kv_t">
+<parameters>
+<parameter id="Clave"/>
+<parameter id="Valor"/>
+<parameter id="Par"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="kv_n">
+<interface>
+<ic>
+<par name="Clave" base_type="ctrl" dimension="0"/>
+<par name="Valor" base_type="ctrl" dimension="0"/>
+<par name="Decimales" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Par" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Par JSON numérico con coma inicial. Decimales = 0 escribe un entero.</c>
+<l>if (Decimales == 0)</l>
+<l>    Par := ',"' + Clave + '":' + round(Valor)$'d'</l>
+<l>else</l>
+<l>    Par := ',"' + Clave + '":' + Valor$('.' + Decimales + 'f')</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="kv_n">
+<parameters>
+<parameter id="Clave"/>
+<parameter id="Valor"/>
+<parameter id="Decimales"/>
+<parameter id="Par"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="kv">
+<interface>
+<ic>
+<par name="Claves" base_type="ctrl" dimension="0"/>
+<par name="Valores" base_type="ctrl" dimension="0"/>
+<par name="Decimales" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Pares" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Varios pares JSON de una vez. Decimales[i] = -1: texto; 0: entero; n: número con n decimales.</c>
+<l>Pares := ''</l>
+<l>for I := 0 to |Claves| - 1 by 1</l>
+<l>    if (Decimales[I] &lt; 0)</l>
+<l>        kv_t (Claves[I], Valores[I], Par)</l>
+<l>    else</l>
+<l>        kv_n (Claves[I], Valores[I], Decimales[I], Par)</l>
+<l>    endif</l>
+<l>    Pares := Pares + Par</l>
+<l>endfor</l>
+<l>return ()</l>
+</body>
+<docu id="kv">
+<parameters>
+<parameter id="Claves"/>
+<parameter id="Valores"/>
+<parameter id="Decimales"/>
+<parameter id="Pares"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="json_t">
+<interface>
+<ic>
+<par name="Linea" base_type="ctrl" dimension="0"/>
+<par name="Clave" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Valor" base_type="ctrl" dimension="0"/>
+<par name="Existe" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Lee el valor de texto de una clave de un JSON plano. Existe = 0 si la clave no está.</c>
+<l>Patron := '[{,]\\s*"' + Clave + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"'</l>
+<l>tuple_regexp_test (Linea, Patron, Existe)</l>
+<l>Valor := ''</l>
+<l>if (Existe)</l>
+<l>    tuple_regexp_match (Linea, Patron, Grupos)</l>
+<l>    Valor := Grupos[0]</l>
+<l>    tuple_regexp_replace (Valor, ['\\\\(.)', 'replace_all'], '$1', Valor)</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="json_t">
+<parameters>
+<parameter id="Linea"/>
+<parameter id="Clave"/>
+<parameter id="Valor"/>
+<parameter id="Existe"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="json_n">
+<interface>
+<ic>
+<par name="Linea" base_type="ctrl" dimension="0"/>
+<par name="Clave" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Valor" base_type="ctrl" dimension="0"/>
+<par name="Existe" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Lee el valor numérico de una clave de un JSON plano. Existe = 0 si no está o no es número.</c>
+<l>Patron := '[{,]\\s*"' + Clave + '"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)\\s*[,}]'</l>
+<l>tuple_regexp_test (Linea, Patron, Existe)</l>
+<l>Valor := 0</l>
+<l>if (Existe)</l>
+<l>    tuple_regexp_match (Linea, Patron, Grupos)</l>
+<l>    Valor := number(Grupos[0])</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="json_n">
+<parameters>
+<parameter id="Linea"/>
+<parameter id="Clave"/>
+<parameter id="Valor"/>
+<parameter id="Existe"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="carpeta_proyecto">
+<interface>
+<oc>
+<par name="Carpeta" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Carpeta del proyecto: VISION_DIR; si no, la actual (o su padre) si contiene config/vision.json, que es</c>
+<c>* lo que ocurre al abrir el programa desde hdevelop/ en cualquier ordenador; y como último recurso la</c>
+<c>* ruta de este portátil.</c>
+<l>tuple_environment (['VISION_DIR'], Entorno)</l>
+<l>Carpeta := '/home/godzilin/claude/pbl_vision_final'</l>
+<l>if (Entorno[0] != '')</l>
+<l>    Carpeta := Entorno[0]</l>
+<l>else</l>
+<l>    get_current_dir (Actual)</l>
+<l>    file_exists (Actual + '/config/vision.json', EnActual)</l>
+<l>    file_exists (Actual + '/../config/vision.json', EnPadre)</l>
+<l>    if (EnActual)</l>
+<l>        Carpeta := Actual</l>
+<l>    elseif (EnPadre)</l>
+<l>        Carpeta := Actual + '/..'</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="carpeta_proyecto">
+<parameters>
+<parameter id="Carpeta"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="consola">
+<interface>
+<ic>
+<par name="Texto" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Una línea en la salida estándar.</c>
+<l>try</l>
+<l>    open_file ('standard', 'output', FC)</l>
+<l>    fwrite_string (FC, Texto)</l>
+<l>    fnew_line (FC)</l>
+<l>    close_file (FC)</l>
+<l>catch (Ex)</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="consola">
+<parameters>
+<parameter id="Texto"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="log_msg">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Nivel" base_type="ctrl" dimension="0"/>
+<par name="Pieza" base_type="ctrl" dimension="0"/>
+<par name="Texto" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Registro con hora, nivel e identificador de pieza (R3). Nunca lanza excepción:</c>
+<c>* si falla el disco el registro se pierde, pero la inspección sigue.</c>
+<l>try</l>
+<l>    Niveles := ['DEBUG', 'INFO', 'WARN', 'ERROR']</l>
+<l>    Rellenos := ['DEBUG', 'INFO ', 'WARN ', 'ERROR']</l>
+<l>    tuple_find (Niveles, Nivel, N)</l>
+<l>    if (N &lt; 0)</l>
+<l>        N := 1</l>
+<l>    endif</l>
+<l>    get_dict_tuple (X, 'log.nivel', NivelMin)</l>
+<l>    tuple_find (Niveles, NivelMin, NMin)</l>
+<l>    if (N &gt;= NMin)</l>
+<l>        ahora_iso (Ts)</l>
+<l>        Etiqueta := '-'</l>
+<l>        if (Pieza != '')</l>
+<l>            Etiqueta := Pieza</l>
+<l>        endif</l>
+<l>        Linea := Ts + ' ' + Rellenos[N] + ' [' + Etiqueta + '] ' + Texto</l>
+<l>        get_dict_tuple (X, 's.log_fichero', Ruta)</l>
+<l>        file_exists (Ruta, Existe)</l>
+<l>        if (Existe)</l>
+<l>            open_file (Ruta, 'append', F)</l>
+<l>        else</l>
+<l>            open_file (Ruta, 'output', F)</l>
+<l>        endif</l>
+<l>        fwrite_string (F, Linea)</l>
+<l>        fnew_line (F)</l>
+<l>        close_file (F)</l>
+<l>        get_dict_tuple (X, 'log.consola', Eco)</l>
+<l>        if (Eco)</l>
+<l>            consola (Linea)</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>catch (Ex)</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="log_msg">
+<parameters>
+<parameter id="X"/>
+<parameter id="Nivel"/>
+<parameter id="Pieza"/>
+<parameter id="Texto"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="cfg_aplanar">
+<interface>
+<ic>
+<par name="Dic" base_type="ctrl" dimension="0"/>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Prefijo" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Copia un diccionario JSON anidado en X con claves 'seccion.clave'.</c>
+<l>get_dict_param (Dic, 'keys', [], Claves)</l>
+<l>for I := 0 to |Claves| - 1 by 1</l>
+<l>    get_dict_tuple (Dic, Claves[I], Valor)</l>
+<l>    tuple_type (Valor, Tipo)</l>
+<l>    if (|Valor| == 1 and Tipo[0] == 16)</l>
+<l>        cfg_aplanar (Valor, X, Prefijo + Claves[I] + '.')</l>
+<l>    else</l>
+<l>        set_dict_tuple (X, Prefijo + Claves[I], Valor)</l>
+<l>    endif</l>
+<l>endfor</l>
+<l>return ()</l>
+</body>
+<docu id="cfg_aplanar">
+<parameters>
+<parameter id="Dic"/>
+<parameter id="X"/>
+<parameter id="Prefijo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="cfg_validar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Error" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Comprueba que están todas las claves, con su tipo y rango. Sin valores por omisión en el código (R5).</c>
+<c>* Formato: 'clave tipo [min max]'; tipo s = texto, n = número.</c>
+<l>Spec := ['red.rol s', 'red.host s', 'red.puerto n 1 65535', 'red.t_conexion_s n 0.1 600', 'red.t_resp_s n 0.05 60', 'red.reintentos n 0 20', 'red.backoff_min_s n 0.05 60', 'red.backoff_max_s n 0.05 600', 'red.reconexion_max_s n 0 86400', 'red.hb_periodo_s n 0.1 600', 'red.max_linea n 256 1000000']</l>
+<l>Spec := [Spec, 'tiempos.poll_s n 0.02 10', 'tiempos.edad_max_ms n 10 600000', 'tiempos.t_giro_max_s n 0.5 600', 'tiempos.t_apilar_max_s n 0.5 600', 'tiempos.t_pieza_max_s n 5 86400', 'tiempos.t_ocupado_s n 0.5 120', 'tiempos.tol_angulo_deg n 0 90']</l>
+<l>Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantillas_00 s', 'vision.plantillas_01 s', 'vision.plantillas_00_digitos s', 'vision.plantillas_01_digitos s', 'vision.peso_digitos n 0.1 1']</l>
+<l>Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20', 'camara.descartar_frames n 0 20', 'manual.entrada s', 'manual.guion s', 'manual.carpeta_capturas s', 'manual.imagenes s']</l>
+<l>Spec := [Spec, 'disco.eje_fila n -100000 100000', 'disco.eje_col n -100000 100000', 'disco.sentido n -1 1', 'imagenes.carpeta s', 'imagenes.ancho_px n 64 4096', 'imagenes.calidad n 1 100', 'imagenes.max n 1 100000']</l>
+<l>Spec := [Spec, 'log.carpeta s', 'log.nivel s', 'log.consola n 0 1', 'ejecucion.max_piezas n 0 1000000', 'ejecucion.visualizar n 0 1', 'ejecucion.pausa_vista_s n 0 60']</l>
+<l>Error := ''</l>
+<l>for I := 0 to |Spec| - 1 by 1</l>
+<l>    tuple_split (Spec[I], ' ', P)</l>
+<l>    Falta := 0</l>
+<l>    try</l>
+<l>        get_dict_tuple (X, P[0], V)</l>
+<l>    catch (Ex)</l>
+<l>        Falta := 1</l>
+<l>    endtry</l>
+<l>    if (Falta)</l>
+<l>        Error := Error + 'falta ' + P[0] + '; '</l>
+<l>    else</l>
+<l>        tuple_type (V, T)</l>
+<l>        if (P[1] == 's')</l>
+<l>            if (|V| != 1 or T[0] != 4)</l>
+<l>                Error := Error + P[0] + ' debe ser texto; '</l>
+<l>            endif</l>
+<l>        elseif (|V| != 1 or (T[0] != 1 and T[0] != 2))</l>
+<l>            Error := Error + P[0] + ' debe ser número; '</l>
+<l>        elseif (V &lt; number(P[2]) or V &gt; number(P[3]))</l>
+<l>            Error := Error + P[0] + ' fuera de rango [' + P[2] + ', ' + P[3] + ']; '</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endfor</l>
+<l>if (Error == '')</l>
+<l>    get_dict_tuple (X, 'red.rol', Rol)</l>
+<l>    if (Rol != 'cliente' and Rol != 'servidor')</l>
+<l>        Error := Error + 'red.rol debe ser cliente o servidor; '</l>
+<l>    endif</l>
+<l>    get_dict_tuple (X, 'manual.entrada', Entrada)</l>
+<l>    if (Entrada != 'ventana' and Entrada != 'guion')</l>
+<l>        Error := Error + 'manual.entrada debe ser ventana o guion; '</l>
+<l>    endif</l>
+<l>    get_dict_tuple (X, 'camara.modo', Modo)</l>
+<l>    if (Modo != 'archivo' and Modo != 'gige')</l>
+<l>        Error := Error + 'camara.modo debe ser archivo o gige; '</l>
+<l>    endif</l>
+<l>    get_dict_tuple (X, 'log.nivel', Nivel)</l>
+<l>    tuple_find (['DEBUG', 'INFO', 'WARN', 'ERROR'], Nivel, N)</l>
+<l>    if (N &lt; 0)</l>
+<l>        Error := Error + 'log.nivel debe ser DEBUG, INFO, WARN o ERROR; '</l>
+<l>    endif</l>
+<l>    get_dict_tuple (X, 'vision.escala_min', EMin)</l>
+<l>    get_dict_tuple (X, 'vision.escala_max', EMax)</l>
+<l>    if (EMin &gt;= EMax)</l>
+<l>        Error := Error + 'vision.escala_min debe ser menor que vision.escala_max; '</l>
+<l>    endif</l>
+<l>    get_dict_tuple (X, 'red.backoff_min_s', BMin)</l>
+<l>    get_dict_tuple (X, 'red.backoff_max_s', BMax)</l>
+<l>    if (BMin &gt; BMax)</l>
+<l>        Error := Error + 'red.backoff_min_s no puede superar red.backoff_max_s; '</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="cfg_validar">
+<parameters>
+<parameter id="X"/>
+<parameter id="Error"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="cfg_rutas">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Base" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Las rutas relativas de la configuración cuelgan de la carpeta del proyecto.</c>
+<c>* Las claves de lista (plantillas) llevan varias rutas separadas por comas.</c>
+<l>Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'manual.carpeta_capturas', 'vision.plantillas_00', 'vision.plantillas_01', 'vision.plantillas_00_digitos', 'vision.plantillas_01_digitos']</l>
+<l>for I := 0 to |Claves| - 1 by 1</l>
+<l>    get_dict_tuple (X, Claves[I], Valor)</l>
+<l>    tuple_split (Valor, ',', Rutas)</l>
+<l>    for J := 0 to |Rutas| - 1 by 1</l>
+<l>        tuple_regexp_test (Rutas[J], '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)</l>
+<l>        if (not EsAbsoluta)</l>
+<l>            Rutas[J] := Base + '/' + Rutas[J]</l>
+<l>        endif</l>
+<l>    endfor</l>
+<l>    tuple_join (Rutas, ',', Nuevo)</l>
+<l>    set_dict_tuple (X, Claves[I], Nuevo)</l>
+<l>endfor</l>
+<l>return ()</l>
+</body>
+<docu id="cfg_rutas">
+<parameters>
+<parameter id="X"/>
+<parameter id="Base"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="cfg_cargar">
+<interface>
+<ic>
+<par name="Ruta" base_type="ctrl" dimension="0"/>
+<par name="Base" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Error" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Lee el JSON, lo aplana en X, valida y resuelve rutas. Error vacío = todo bien.</c>
+<l>create_dict (X)</l>
+<l>Error := ''</l>
+<l>try</l>
+<l>    read_dict (Ruta, [], [], Dic)</l>
+<l>catch (Ex)</l>
+<l>    Error := 'no se puede leer la configuración ' + Ruta + ' (error ' + Ex[0] + ')'</l>
+<l>endtry</l>
+<l>if (Error == '')</l>
+<l>    cfg_aplanar (Dic, X, '')</l>
+<l>    cfg_validar (X, Error)</l>
+<l>endif</l>
+<l>if (Error == '')</l>
+<l>    cfg_rutas (X, Base)</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="cfg_cargar">
+<parameters>
+<parameter id="Ruta"/>
+<parameter id="Base"/>
+<parameter id="X"/>
+<parameter id="Error"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_linea">
+<interface>
+<ic>
+<par name="Tipo" base_type="ctrl" dimension="0"/>
+<par name="Seq" base_type="ctrl" dimension="0"/>
+<par name="Re" base_type="ctrl" dimension="0"/>
+<par name="Pieza" base_type="ctrl" dimension="0"/>
+<par name="Extra" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Linea" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Monta el mensaje. Extra son pares JSON ya construidos con coma inicial (kv_t, kv_n).</c>
+<l>ahora_iso (Ts)</l>
+<l>Linea := '{"t":"' + Tipo + '","seq":' + Seq$'d' + ',"ts":"' + Ts + '"'</l>
+<l>if (Re &gt;= 0)</l>
+<l>    Linea := Linea + ',"re":' + Re$'d'</l>
+<l>endif</l>
+<l>if (Pieza != '')</l>
+<l>    kv_t ('pieza', Pieza, Par)</l>
+<l>    Linea := Linea + Par</l>
+<l>endif</l>
+<l>Linea := Linea + Extra + '}'</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_linea">
+<parameters>
+<parameter id="Tipo"/>
+<parameter id="Seq"/>
+<parameter id="Re"/>
+<parameter id="Pieza"/>
+<parameter id="Extra"/>
+<parameter id="Linea"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_abrir">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Abre el socket según el rol TCP: cliente conecta, servidor espera a que el módulo conecte.</c>
+<l>Ok := 0</l>
+<l>get_dict_tuple (X, 'red.rol', Rol)</l>
+<l>get_dict_tuple (X, 'red.host', Host)</l>
+<l>get_dict_tuple (X, 'red.puerto', Puerto)</l>
+<l>get_dict_tuple (X, 'red.t_conexion_s', TCon)</l>
+<l>get_dict_tuple (X, 'red.t_resp_s', TResp)</l>
+<l>Abierto := 0</l>
+<l>try</l>
+<l>    if (Rol == 'cliente')</l>
+<l>        open_socket_connect (Host, Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Sock)</l>
+<l>    else</l>
+<l>        get_dict_tuple (X, 's.acept_abierto', EscuchaAbierta)</l>
+<l>        if (not EscuchaAbierta)</l>
+<l>            open_socket_accept (Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Acept)</l>
+<l>            set_dict_tuple (X, 's.acept', Acept)</l>
+<l>            set_dict_tuple (X, 's.acept_abierto', 1)</l>
+<l>        endif</l>
+<l>        get_dict_tuple (X, 's.acept', Acept)</l>
+<l>        socket_accept_connect (Acept, 'true', Sock)</l>
+<l>    endif</l>
+<l>    Abierto := 1</l>
+<l>    set_socket_param (Sock, 'timeout', TResp)</l>
+<l>    set_socket_param (Sock, 'TCP_NODELAY', 'on')</l>
+<l>    set_dict_tuple (X, 's.sock', Sock)</l>
+<l>    set_dict_tuple (X, 's.buf', '')</l>
+<l>    set_dict_tuple (X, 's.conectado', 1)</l>
+<l>    Ok := 1</l>
+<l>catch (Ex)</l>
+<l>    dev_get_exception_data (Ex, 'error_message', Mensaje)</l>
+<l>    log_msg (X, 'WARN', '', 'no se pudo abrir el enlace con ' + Host + ':' + Puerto + ' como ' + Rol + ' (error ' + Ex[0] + ': ' + Mensaje + ')')</l>
+<l>    if (Abierto)</l>
+<l>        try</l>
+<l>            close_socket (Sock)</l>
+<l>        catch (Ex2)</l>
+<l>        endtry</l>
+<l>    endif</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_abrir">
+<parameters>
+<parameter id="X"/>
+<parameter id="Ok"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_cerrar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Cierra la conexión (no el socket de escucha del rol servidor) y la marca caída.</c>
+<l>get_dict_tuple (X, 's.conectado', Con)</l>
+<l>if (Con)</l>
+<l>    get_dict_tuple (X, 's.sock', Sock)</l>
+<l>    try</l>
+<l>        close_socket (Sock)</l>
+<l>    catch (Ex)</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>set_dict_tuple (X, 's.conectado', 0)</l>
+<l>set_dict_tuple (X, 's.buf', '')</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_cerrar">
+<parameters>
+<parameter id="X"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_apagar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Cierre definitivo al terminar el programa.</c>
+<l>vcp_cerrar (X)</l>
+<l>get_dict_tuple (X, 's.acept_abierto', Abierto)</l>
+<l>if (Abierto)</l>
+<l>    get_dict_tuple (X, 's.acept', Acept)</l>
+<l>    try</l>
+<l>        close_socket (Acept)</l>
+<l>    catch (Ex)</l>
+<l>    endtry</l>
+<l>    set_dict_tuple (X, 's.acept_abierto', 0)</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_apagar">
+<parameters>
+<parameter id="X"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_tx">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Linea" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Envía una línea (más el LF). Un error de socket deja el enlace caído.</c>
+<l>Ok := 0</l>
+<l>get_dict_tuple (X, 's.conectado', Con)</l>
+<l>if (Con)</l>
+<l>    get_dict_tuple (X, 's.sock', Sock)</l>
+<l>    try</l>
+<l>        send_data (Sock, 'z', Linea + '\n', [])</l>
+<l>        count_seconds (T)</l>
+<l>        set_dict_tuple (X, 's.t_tx', T)</l>
+<l>        Ok := 1</l>
+<l>    catch (Ex)</l>
+<l>        log_msg (X, 'WARN', '', 'error al enviar (error ' + Ex[0] + '): enlace caído')</l>
+<l>        set_dict_tuple (X, 's.conectado', 0)</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_tx">
+<parameters>
+<parameter id="X"/>
+<parameter id="Linea"/>
+<parameter id="Ok"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_rx_linea">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="EsperaS" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Linea" base_type="ctrl" dimension="0"/>
+<par name="Estado" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Siguiente línea completa (sin LF), esperando como mucho EsperaS segundos.</c>
+<c>* receive_data devuelve lo que haya: un mensaje partido llega en varias lecturas y varios</c>
+<c>* mensajes pueden llegar juntos. Por eso se acumula en s.buf y se corta por LF (P1).</c>
+<c>* Estado: 'ok' | 'timeout' | 'cerrado'</c>
+<l>get_dict_tuple (X, 's.sock', Sock)</l>
+<l>get_dict_tuple (X, 'red.max_linea', Max)</l>
+<l>count_seconds (T0)</l>
+<l>Linea := ''</l>
+<l>Estado := 'timeout'</l>
+<l>Fin := 0</l>
+<l>while (not Fin)</l>
+<l>    get_dict_tuple (X, 's.buf', Buf)</l>
+<l>    tuple_strstr (Buf, '\n', Pos)</l>
+<l>    if (Pos &gt;= 0)</l>
+<l>        Linea := ''</l>
+<l>        if (Pos &gt; 0)</l>
+<l>            tuple_substr (Buf, 0, Pos - 1, Linea)</l>
+<l>        endif</l>
+<l>        Resto := ''</l>
+<l>        if (Pos + 1 &lt; strlen(Buf))</l>
+<l>            tuple_substr (Buf, Pos + 1, strlen(Buf) - 1, Resto)</l>
+<l>        endif</l>
+<l>        set_dict_tuple (X, 's.buf', Resto)</l>
+<l>        tuple_regexp_replace (Linea, '\\r$', '', Linea)</l>
+<l>        if (strlen(Linea) &gt; Max)</l>
+<l>            vcp_descarte (X, 'línea de ' + strlen(Linea) + ' bytes (máximo ' + Max + ')')</l>
+<l>        elseif (strlen(Linea) &gt; 0)</l>
+<l>            Estado := 'ok'</l>
+<l>            Fin := 1</l>
+<l>        endif</l>
+<l>    else</l>
+<l>        if (strlen(Buf) &gt; Max)</l>
+<l>            vcp_descarte (X, strlen(Buf) + ' bytes sin fin de línea')</l>
+<l>            set_dict_tuple (X, 's.buf', '')</l>
+<l>            Buf := ''</l>
+<l>        endif</l>
+<l>        count_seconds (T1)</l>
+<l>        Rest := EsperaS - (T1 - T0)</l>
+<l>        if (Rest &lt;= 0)</l>
+<l>            Fin := 1</l>
+<l>        else</l>
+<l>            Cerrado := 0</l>
+<l>            try</l>
+<l>                set_socket_param (Sock, 'timeout', max([Rest, 0.01]))</l>
+<l>                receive_data (Sock, 'z8192', Dato, De)</l>
+<l>                set_dict_tuple (X, 's.buf', Buf + Dato)</l>
+<l>            catch (Ex)</l>
+<l>                if (Ex[0] != 5619)</l>
+<l>                    Cerrado := 1</l>
+<l>                    log_msg (X, 'WARN', '', 'enlace cerrado al leer (error ' + Ex[0] + ')')</l>
+<l>                endif</l>
+<l>                Fin := 1</l>
+<l>            endtry</l>
+<l>            if (Cerrado)</l>
+<l>                set_dict_tuple (X, 's.conectado', 0)</l>
+<l>                Estado := 'cerrado'</l>
+<l>            endif</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_rx_linea">
+<parameters>
+<parameter id="X"/>
+<parameter id="EsperaS"/>
+<parameter id="Linea"/>
+<parameter id="Estado"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_descarte">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Motivo" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Cuenta y registra un mensaje descartado (basura, demasiado largo o respuesta tardía).</c>
+<l>get_dict_tuple (X, 's.n_descartes', N)</l>
+<l>set_dict_tuple (X, 's.n_descartes', N + 1)</l>
+<l>log_msg (X, 'DEBUG', '', 'descartado: ' + Motivo)</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_descarte">
+<parameters>
+<parameter id="X"/>
+<parameter id="Motivo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_medir">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Ms" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Acumula la latencia petición/respuesta de HALCON al módulo (R4).</c>
+<l>get_dict_tuple (X, 's.rtt_n', N)</l>
+<l>get_dict_tuple (X, 's.rtt_suma', Suma)</l>
+<l>get_dict_tuple (X, 's.rtt_max', Max)</l>
+<l>set_dict_tuple (X, 's.rtt_n', N + 1)</l>
+<l>set_dict_tuple (X, 's.rtt_suma', Suma + Ms)</l>
+<l>set_dict_tuple (X, 's.rtt_max', max([Max, Ms]))</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_medir">
+<parameters>
+<parameter id="X"/>
+<parameter id="Ms"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_peticion">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Tipo" base_type="ctrl" dimension="0"/>
+<par name="Extra" base_type="ctrl" dimension="0"/>
+<par name="Pieza" base_type="ctrl" dimension="0"/>
+<par name="SeqFijo" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Resp" base_type="ctrl" dimension="0"/>
+<par name="Seq" base_type="ctrl" dimension="0"/>
+<par name="Estado" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Envía una petición y espera la respuesta con re == seq. Si no llega en red.t_resp_s la</c>
+<c>* retransmite con el MISMO seq (el módulo es idempotente) hasta red.reintentos veces.</c>
+<c>* SeqFijo &gt;= 0 reenvía una orden con su seq original; -1 asigna uno nuevo.</c>
+<c>* Estado: 'ok' | 'enlace' (caído; el enlace queda cerrado). Las respuestas con otro re se descartan.</c>
+<l>get_dict_tuple (X, 'red.t_resp_s', TResp)</l>
+<l>get_dict_tuple (X, 'red.reintentos', Reint)</l>
+<l>if (SeqFijo &gt;= 0)</l>
+<l>    Seq := SeqFijo</l>
+<l>else</l>
+<l>    get_dict_tuple (X, 's.seq', Seq)</l>
+<l>    Seq := Seq + 1</l>
+<l>    set_dict_tuple (X, 's.seq', Seq)</l>
+<l>endif</l>
+<l>vcp_linea (Tipo, Seq, -1, Pieza, Extra, Linea)</l>
+<l>Resp := ''</l>
+<l>Estado := 'enlace'</l>
+<l>Intento := 0</l>
+<l>Fin := 0</l>
+<l>while (not Fin and Intento &lt;= Reint)</l>
+<l>    vcp_tx (X, Linea, Ok)</l>
+<l>    if (not Ok)</l>
+<l>        Fin := 1</l>
+<l>    else</l>
+<l>        count_seconds (T0)</l>
+<l>        Rest := TResp</l>
+<l>        while (not Fin and Rest &gt; 0)</l>
+<l>            vcp_rx_linea (X, Rest, L, Est)</l>
+<l>            if (Est == 'cerrado')</l>
+<l>                Fin := 1</l>
+<l>            elseif (Est == 'ok')</l>
+<l>                json_n (L, 're', Re, ExRe)</l>
+<l>                if (ExRe and Re == Seq)</l>
+<l>                    Resp := L</l>
+<l>                    Estado := 'ok'</l>
+<l>                    Fin := 1</l>
+<l>                    count_seconds (TFin)</l>
+<l>                    vcp_medir (X, (TFin - T0) * 1000)</l>
+<l>                else</l>
+<l>                    vcp_descarte (X, L)</l>
+<l>                endif</l>
+<l>            endif</l>
+<l>            count_seconds (T1)</l>
+<l>            Rest := TResp - (T1 - T0)</l>
+<l>        endwhile</l>
+<l>        if (not Fin and Intento &lt; Reint)</l>
+<l>            log_msg (X, 'WARN', Pieza, 'sin respuesta a ' + Tipo + ' seq ' + Seq + ': retransmito (' + (Intento + 1) + '/' + Reint + ')')</l>
+<l>        endif</l>
+<l>        Intento := Intento + 1</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>if (Estado != 'ok')</l>
+<l>    log_msg (X, 'ERROR', Pieza, 'enlace caído tras ' + Tipo + ' seq ' + Seq)</l>
+<l>    vcp_cerrar (X)</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_peticion">
+<parameters>
+<parameter id="X"/>
+<parameter id="Tipo"/>
+<parameter id="Extra"/>
+<parameter id="Pieza"/>
+<parameter id="SeqFijo"/>
+<parameter id="Resp"/>
+<parameter id="Seq"/>
+<parameter id="Estado"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_hello">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+<par name="Motivo" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Mensaje inicial: versión del protocolo y rol. El módulo puede rechazarlo (P6).</c>
+<l>get_dict_tuple (X, 's.sesion', Sesion)</l>
+<l>kv (['v', 'rol', 'prog', 'sesion'], [1, 'vision', 'pbl_final_vision/1.0', Sesion], [0, -1, -1, -1], Extra)</l>
+<l>vcp_peticion (X, 'hello', Extra, '', -1, Resp, Seq, Estado)</l>
+<l>Ok := 0</l>
+<l>Motivo := 'sin respuesta'</l>
+<l>if (Estado == 'ok')</l>
+<l>    json_t (Resp, 't', Tipo, ExT)</l>
+<l>    tuple_regexp_test (Resp, '"ok"\\s*:\\s*true', Acepta)</l>
+<l>    if (Tipo == 'hello_ok' and Acepta)</l>
+<l>        Ok := 1</l>
+<l>        Motivo := ''</l>
+<l>    else</l>
+<l>        json_t (Resp, 'motivo', Motivo, ExM)</l>
+<l>        if (not ExM)</l>
+<l>            Motivo := 'respuesta inesperada'</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_hello">
+<parameters>
+<parameter id="X"/>
+<parameter id="Ok"/>
+<parameter id="Motivo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_conectar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Abre el enlace y hace hello, con retroceso exponencial entre intentos (R1).</c>
+<c>* Ok = 0 solo si se supera red.reconexion_max_s (0 = insistir siempre).</c>
+<l>get_dict_tuple (X, 'red.backoff_min_s', BMin)</l>
+<l>get_dict_tuple (X, 'red.backoff_max_s', BMax)</l>
+<l>get_dict_tuple (X, 'red.reconexion_max_s', TMax)</l>
+<c>* Reconectar = cerrar lo que quede abierto y abrir de nuevo (sin conexiones huérfanas).</c>
+<l>vcp_cerrar (X)</l>
+<l>Espera := BMin</l>
+<l>count_seconds (Ini)</l>
+<l>Ok := 0</l>
+<l>Fin := 0</l>
+<l>while (not Fin)</l>
+<l>    vcp_abrir (X, Abierto)</l>
+<l>    if (Abierto)</l>
+<l>        vcp_hello (X, HOk, Motivo)</l>
+<l>        if (HOk)</l>
+<l>            get_dict_tuple (X, 's.n_conexiones', N)</l>
+<l>            set_dict_tuple (X, 's.n_conexiones', N + 1)</l>
+<l>            log_msg (X, 'INFO', '', 'enlace establecido (conexión ' + (N + 1) + ')')</l>
+<l>            Ok := 1</l>
+<l>            Fin := 1</l>
+<l>        else</l>
+<l>            log_msg (X, 'ERROR', '', 'hello rechazado: ' + Motivo)</l>
+<l>            vcp_cerrar (X)</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>    if (not Fin)</l>
+<l>        count_seconds (Ahora)</l>
+<l>        if (TMax &gt; 0 and Ahora - Ini &gt;= TMax)</l>
+<l>            log_msg (X, 'ERROR', '', 'sin enlace tras ' + (Ahora - Ini)$'.0f' + ' s: me rindo')</l>
+<l>            Fin := 1</l>
+<l>        else</l>
+<l>            wait_seconds (Espera)</l>
+<l>            Espera := min([Espera * 2, BMax])</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_conectar">
+<parameters>
+<parameter id="X"/>
+<parameter id="Ok"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_latido">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="OcupadoS" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Latido (P5). OcupadoS &gt; 0 avisa de que HALCON va a callar ese tiempo (paso largo de OCR).</c>
+<c>* Con OcupadoS = 0 solo se envía si hace más de red.hb_periodo_s que no sale nada.</c>
+<l>get_dict_tuple (X, 'red.hb_periodo_s', Periodo)</l>
+<l>get_dict_tuple (X, 's.t_tx', TTx)</l>
+<l>count_seconds (Ahora)</l>
+<l>Ok := 1</l>
+<l>if (OcupadoS &gt; 0 or Ahora - TTx &gt;= Periodo)</l>
+<l>    Extra := ''</l>
+<l>    if (OcupadoS &gt; 0)</l>
+<l>        kv_n ('ocupado_s', OcupadoS, 1, Extra)</l>
+<l>    endif</l>
+<l>    vcp_peticion (X, 'hb', Extra, '', -1, Resp, Seq, Estado)</l>
+<l>    Ok := (Estado == 'ok')</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_latido">
+<parameters>
+<parameter id="X"/>
+<parameter id="OcupadoS"/>
+<parameter id="Ok"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vcp_info">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Tipo" base_type="ctrl" dimension="0"/>
+<par name="Extra" base_type="ctrl" dimension="0"/>
+<par name="Pieza" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Mensaje informativo (pieza_ini, imagen, pieza_fin, evento). No condiciona al robot: si falla,</c>
+<c>* el enlace se da por caído y lo recuperará el bucle principal.</c>
+<l>vcp_peticion (X, Tipo, Extra, Pieza, -1, Resp, Seq, Estado)</l>
+<l>return ()</l>
+</body>
+<docu id="vcp_info">
+<parameters>
+<parameter id="X"/>
+<parameter id="Tipo"/>
+<parameter id="Extra"/>
+<parameter id="Pieza"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="robot_estado">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Fase" base_type="ctrl" dimension="0"/>
+<par name="Ciclo" base_type="ctrl" dimension="0"/>
+<par name="SeqHecho" base_type="ctrl" dimension="0"/>
+<par name="Angulo" base_type="ctrl" dimension="0"/>
+<par name="Estado" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Pregunta el estado del robot. Estado: 'ok' | 'enlace'.</c>
+<c>* Un dato más viejo que tiempos.edad_max_ms, incompleto o con una fase desconocida se presenta</c>
+<c>* como DESCONOCIDO: un dato viejo nunca parece actual.</c>
+<l>vcp_peticion (X, 'get_estado', '', '', -1, Resp, Seq, Estado)</l>
+<l>Fase := 'DESCONOCIDO'</l>
+<l>Ciclo := -1</l>
+<l>SeqHecho := -1</l>
+<l>Angulo := 0</l>
+<l>if (Estado == 'ok')</l>
+<l>    json_t (Resp, 't', Tipo, E0)</l>
+<l>    json_t (Resp, 'fase', F, E1)</l>
+<l>    json_n (Resp, 'ciclo', C, E2)</l>
+<l>    json_n (Resp, 'seq_hecho', S, E3)</l>
+<l>    json_n (Resp, 'angulo', A, E4)</l>
+<l>    json_n (Resp, 'edad_ms', Edad, E5)</l>
+<l>    get_dict_tuple (X, 'tiempos.edad_max_ms', EdadMax)</l>
+<l>    tuple_find (['LIBRE', 'EN_POSICION', 'MOVIENDO', 'APILANDO', 'ERROR', 'DESCONOCIDO'], F, Idx)</l>
+<l>    if (E0 and Tipo == 'estado' and E1 and E2 and E3 and E4 and E5 and Idx[0] &gt;= 0)</l>
+<l>        Ciclo := C</l>
+<l>        SeqHecho := S</l>
+<l>        Angulo := A</l>
+<l>        if (Edad &lt;= EdadMax)</l>
+<l>            Fase := F</l>
+<l>        else</l>
+<l>            log_msg (X, 'WARN', '', 'dato del robot con ' + Edad$'.0f' + ' ms de antigüedad: lo trato como desconocido')</l>
+<l>        endif</l>
+<l>    else</l>
+<l>        log_msg (X, 'WARN', '', 'estado del robot ilegible: ' + Resp)</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="robot_estado">
+<parameters>
+<parameter id="X"/>
+<parameter id="Fase"/>
+<parameter id="Ciclo"/>
+<parameter id="SeqHecho"/>
+<parameter id="Angulo"/>
+<parameter id="Estado"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="robot_orden">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Cmd" base_type="ctrl" dimension="0"/>
+<par name="Pieza" base_type="ctrl" dimension="0"/>
+<par name="Grados" base_type="ctrl" dimension="0"/>
+<par name="Clase" base_type="ctrl" dimension="0"/>
+<par name="ClaseTxt" base_type="ctrl" dimension="0"/>
+<par name="SeqFijo" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Seq" base_type="ctrl" dimension="0"/>
+<par name="Resultado" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Envía una orden (ROTAR o APILAR) y espera su ack. SeqFijo &gt;= 0 reenvía una orden ya enviada.</c>
+<c>* Resultado: 'ack' | 'nak:&lt;motivo&gt;' | 'enlace' | 'ilegible'</c>
+<l>kv_t ('cmd', Cmd, P1)</l>
+<l>if (Cmd == 'ROTAR')</l>
+<l>    kv_n ('grados', Grados, 1, P2)</l>
+<l>    Extra := P1 + P2</l>
+<l>else</l>
+<l>    kv_n ('clase', Clase, 0, P2)</l>
+<l>    kv_t ('clase_txt', ClaseTxt, P3)</l>
+<l>    Extra := P1 + P2 + P3</l>
+<l>endif</l>
+<l>vcp_peticion (X, 'cmd', Extra, Pieza, SeqFijo, Resp, Seq, Estado)</l>
+<l>if (Estado != 'ok')</l>
+<l>    Resultado := 'enlace'</l>
+<l>else</l>
+<l>    json_t (Resp, 't', Tipo, E0)</l>
+<l>    if (Tipo == 'ack')</l>
+<l>        Resultado := 'ack'</l>
+<l>    elseif (Tipo == 'nak')</l>
+<l>        json_t (Resp, 'motivo', Motivo, E1)</l>
+<l>        Resultado := 'nak:' + Motivo</l>
+<l>    else</l>
+<l>        Resultado := 'ilegible'</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="robot_orden">
+<parameters>
+<parameter id="X"/>
+<parameter id="Cmd"/>
+<parameter id="Pieza"/>
+<parameter id="Grados"/>
+<parameter id="Clase"/>
+<parameter id="ClaseTxt"/>
+<parameter id="SeqFijo"/>
+<parameter id="Seq"/>
+<parameter id="Resultado"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="robot_esperar_fin">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Seq" base_type="ctrl" dimension="0"/>
+<par name="Cmd" base_type="ctrl" dimension="0"/>
+<par name="TMax" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Resultado" base_type="ctrl" dimension="0"/>
+<par name="Angulo" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Sondea el robot hasta que termine la orden Seq (el sondeo hace de latido).</c>
+<c>* ROTAR terminada: fase EN_POSICION y seq_hecho == Seq. APILAR terminada: seq_hecho == Seq.</c>
+<c>* Resultado: 'hecho' | 'timeout' | 'enlace' | 'error_robot'</c>
+<l>get_dict_tuple (X, 'tiempos.poll_s', Poll)</l>
+<l>count_seconds (T0)</l>
+<l>Resultado := 'timeout'</l>
+<l>Angulo := 0</l>
+<l>Fin := 0</l>
+<l>while (not Fin)</l>
+<l>    robot_estado (X, Fase, Ciclo, SeqHecho, A, Estado)</l>
+<l>    Angulo := A</l>
+<l>    if (Estado != 'ok')</l>
+<l>        Resultado := 'enlace'</l>
+<l>        Fin := 1</l>
+<l>    elseif (Fase == 'ERROR')</l>
+<l>        Resultado := 'error_robot'</l>
+<l>        Fin := 1</l>
+<l>    elseif (SeqHecho == Seq and (Cmd == 'APILAR' or Fase == 'EN_POSICION'))</l>
+<l>        Resultado := 'hecho'</l>
+<l>        Fin := 1</l>
+<l>    else</l>
+<l>        count_seconds (T1)</l>
+<l>        if (T1 - T0 &gt;= TMax)</l>
+<l>            Fin := 1</l>
+<l>        else</l>
+<l>            wait_seconds (Poll)</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>return ()</l>
+</body>
+<docu id="robot_esperar_fin">
+<parameters>
+<parameter id="X"/>
+<parameter id="Seq"/>
+<parameter id="Cmd"/>
+<parameter id="TMax"/>
+<parameter id="Resultado"/>
+<parameter id="Angulo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="robot_esperar_pieza">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Resultado" base_type="ctrl" dimension="0"/>
+<par name="Ciclo" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Espera una pieza nueva: fase EN_POSICION con un ciclo distinto del último procesado.</c>
+<c>* No hace nada más que sondear. Resultado: 'pieza' | 'enlace'.</c>
+<l>get_dict_tuple (X, 'tiempos.poll_s', Poll)</l>
+<l>count_seconds (TAviso)</l>
+<l>Resultado := 'enlace'</l>
+<l>Ciclo := -1</l>
+<l>Fin := 0</l>
+<l>while (not Fin)</l>
+<l>    get_dict_tuple (X, 's.ciclo_visto', Visto)</l>
+<l>    robot_estado (X, Fase, C, SeqHecho, Angulo, Estado)</l>
+<l>    if (Estado != 'ok')</l>
+<l>        Resultado := 'enlace'</l>
+<l>        Fin := 1</l>
+<l>    elseif (Fase == 'EN_POSICION' and C != Visto)</l>
+<l>        Resultado := 'pieza'</l>
+<l>        Ciclo := C</l>
+<l>        Fin := 1</l>
+<l>    else</l>
+<l>        count_seconds (T1)</l>
+<l>        if (T1 - TAviso &gt;= 30)</l>
+<l>            log_msg (X, 'INFO', '', 'esperando pieza (robot: ' + Fase + ')')</l>
+<l>            TAviso := T1</l>
+<l>        endif</l>
+<l>        wait_seconds (Poll)</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>return ()</l>
+</body>
+<docu id="robot_esperar_pieza">
+<parameters>
+<parameter id="X"/>
+<parameter id="Resultado"/>
+<parameter id="Ciclo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="arrancar">
+<interface>
+<ic>
+<par name="Prefijo" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="M" base_type="ctrl" dimension="0"/>
+<par name="Carpeta" base_type="ctrl" dimension="0"/>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Arranque común de los dos programas: carpeta del proyecto, configuración (VISION_CONFIG o</c>
+<c>* config/vision.json), estado inicial, fichero de log (&lt;Prefijo&gt;_AAAAMMDD.log) y modelos. Ok = 0 si algo falla.</c>
+<l>Ok := 0</l>
+<l>M := []</l>
+<l>carpeta_proyecto (Carpeta)</l>
+<l>tuple_environment (['VISION_CONFIG'], Entorno)</l>
+<l>Ruta := Carpeta + '/config/vision.json'</l>
+<l>if (Entorno[0] != '')</l>
+<l>    Ruta := Entorno[0]</l>
+<l>endif</l>
+<l>cfg_cargar (Ruta, Carpeta, X, Error)</l>
+<l>if (Error != '')</l>
+<l>    consola ('CONFIGURACION NO VALIDA: ' + Error)</l>
+<l>    return ()</l>
+<l>endif</l>
+<l>ahora_id (Fecha)</l>
+<l>get_dict_tuple (X, 'log.carpeta', CarpetaLog)</l>
+<l>file_exists (CarpetaLog, Existe)</l>
+<l>if (not Existe)</l>
+<l>    make_dir (CarpetaLog)</l>
+<l>endif</l>
+<l>set_dict_tuple (X, 's.log_fichero', CarpetaLog + '/' + Prefijo + '_' + Fecha{0:7} + '.log')</l>
+<l>set_dict_tuple (X, 's.sesion', Fecha)</l>
+<l>set_dict_tuple (X, 's.buf', '')</l>
+<l>Ceros := ['s.acept_abierto', 's.conectado', 's.seq', 's.n_descartes', 's.n_conexiones', 's.rtt_n', 's.n_ids', 's.n_piezas', 's.ms_total', 's.ventana_abierta', 's.guion_i', 's.imagen_i']</l>
+<l>for I := 0 to |Ceros| - 1 by 1</l>
+<l>    set_dict_tuple (X, Ceros[I], 0)</l>
+<l>endfor</l>
+<l>Reales := ['s.t_tx', 's.rtt_suma', 's.rtt_max']</l>
+<l>for I := 0 to |Reales| - 1 by 1</l>
+<l>    set_dict_tuple (X, Reales[I], 0.0)</l>
+<l>endfor</l>
+<l>Menos := ['s.sock', 's.acept', 's.ciclo_visto']</l>
+<l>for I := 0 to |Menos| - 1 by 1</l>
+<l>    set_dict_tuple (X, Menos[I], -1)</l>
+<l>endfor</l>
+<l>for Clase := 0 to 9 by 1</l>
+<l>    set_dict_tuple (X, 's.n_clase_' + Clase, 0)</l>
+<l>endfor</l>
+<l>log_msg (X, 'INFO', '', 'arranque: configuración ' + Ruta)</l>
+<l>try</l>
+<l>    modelos_cargar (X, M)</l>
+<l>    Ok := 1</l>
+<l>catch (Ex)</l>
+<l>    dev_get_exception_data (Ex, 'error_message', Mensaje)</l>
+<l>    log_msg (X, 'ERROR', '', 'no se pudieron cargar los modelos (error ' + Ex[0] + '): ' + Mensaje)</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="arrancar">
+<parameters>
+<parameter id="Prefijo"/>
+<parameter id="X"/>
+<parameter id="M"/>
+<parameter id="Carpeta"/>
+<parameter id="Ok"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="cam_abrir">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Modo 'archivo': lee el fotograma de camara.fichero (simulador). Modo 'gige': cámara GigE Vision.</c>
+<l>get_dict_tuple (X, 'camara.modo', Modo)</l>
+<l>Ok := 1</l>
+<l>if (Modo == 'gige')</l>
+<l>    get_dict_tuple (X, 'camara.dispositivo', Dispositivo)</l>
+<l>    get_dict_tuple (X, 'camara.t_captura_s', TCaptura)</l>
+<l>    try</l>
+<l>        open_framegrabber ('GigEVision2', 0, 0, 0, 0, 0, 0, 'progressive', -1, 'default', -1, 'false', 'default', Dispositivo, 0, -1, FG)</l>
+<l>        set_framegrabber_param (FG, 'grab_timeout', round(TCaptura * 1000))</l>
+<l>        set_dict_tuple (X, 's.fg', FG)</l>
+<l>    catch (Ex)</l>
+<l>        Ok := 0</l>
+<l>        log_msg (X, 'ERROR', '', 'no se pudo abrir la cámara GigE (error ' + Ex[0] + ')')</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="cam_abrir">
+<parameters>
+<parameter id="X"/>
+<parameter id="Ok"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="cam_capturar">
+<interface>
+<oo>
+<par name="Imagen" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ok" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Una imagen en gris. Reintenta camara.reintentos veces; Ok = 0 si no hay imagen válida.</c>
+<l>get_dict_tuple (X, 'camara.modo', Modo)</l>
+<l>get_dict_tuple (X, 'camara.reintentos', Reint)</l>
+<l>gen_empty_obj (Imagen)</l>
+<l>Ok := 0</l>
+<l>Intento := 0</l>
+<l>while (not Ok and Intento &lt; Reint)</l>
+<l>    try</l>
+<l>        if (Modo == 'archivo')</l>
+<l>            get_dict_tuple (X, 'camara.fichero', Ruta)</l>
+<l>            read_image (Imagen, Ruta)</l>
+<l>        else</l>
+<l>            get_dict_tuple (X, 's.fg', FG)</l>
+<c>* La cámara emite sin parar y hay fotogramas encolados: se tiran los viejos para que la imagen sea de ahora</c>
+<l>            get_dict_tuple (X, 'camara.descartar_frames', Descartar)</l>
+<l>            for K := 1 to Descartar by 1</l>
+<l>                grab_image (Imagen, FG)</l>
+<l>            endfor</l>
+<l>            grab_image (Imagen, FG)</l>
+<l>        endif</l>
+<l>        count_channels (Imagen, Canales)</l>
+<l>        if (Canales == 3)</l>
+<l>            rgb1_to_gray (Imagen, Imagen)</l>
+<l>        endif</l>
+<l>        get_image_size (Imagen, Ancho, Alto)</l>
+<l>        Ok := (Ancho &gt; 0 and Alto &gt; 0)</l>
+<l>    catch (Ex)</l>
+<l>        log_msg (X, 'WARN', '', 'captura fallida (error ' + Ex[0] + '), intento ' + (Intento + 1) + ' de ' + Reint)</l>
+<l>        wait_seconds (0.1)</l>
+<l>    endtry</l>
+<l>    Intento := Intento + 1</l>
+<l>endwhile</l>
+<l>return ()</l>
+</body>
+<docu id="cam_capturar">
+<parameters>
+<parameter id="Imagen"/>
+<parameter id="X"/>
+<parameter id="Ok"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="cam_cerrar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<l>get_dict_tuple (X, 'camara.modo', Modo)</l>
+<l>if (Modo == 'gige')</l>
+<l>    try</l>
+<l>        get_dict_tuple (X, 's.fg', FG)</l>
+<l>        close_framegrabber (FG)</l>
+<l>    catch (Ex)</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="cam_cerrar">
+<parameters>
+<parameter id="X"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="modelo_sello">
+<interface>
+<io>
+<par name="Plantilla" base_type="iconic" dimension="0"/>
+</io>
+<ic>
+<par name="EscMin" base_type="ctrl" dimension="0"/>
+<par name="EscMax" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Modelo" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Modelo de forma solo con las ranuras del cajetín (top-hat + umbral automático + trozos grandes) y contraste fijo:</c>
+<c>* con 'auto' sobre la plantilla entera salían ~3900 contornos del grano del fondo y con el fondo saturado del</c>
+<c>* laboratorio (26/11) el «01» puntuaba 0,3 aunque se veía. Así quedan ~400 contornos y el «01» puntúa 0,83-0,96.</c>
+<l>median_image (Plantilla, Suave, 'circle', 2, 'mirrored')</l>
+<l>gray_closing_shape (Suave, Cierre, 21, 21, 'octagon')</l>
+<l>sub_image (Cierre, Suave, TopHat, 1, 0)</l>
+<l>binary_threshold (TopHat, Ranuras, 'max_separability', 'light', UmbralUsado)</l>
+<l>connection (Ranuras, Trozos)</l>
+<l>select_shape (Trozos, Grandes, 'area', 'and', 300, 99999999)</l>
+<l>union1 (Grandes, Union)</l>
+<l>dilation_circle (Union, Dominio, 3.5)</l>
+<l>area_center (Dominio, Area, FilaD, ColD)</l>
+<l>if (Area &gt; 0)</l>
+<l>    reduce_domain (Suave, Dominio, Recorte)</l>
+<l>else</l>
+<l>    copy_image (Suave, Recorte)</l>
+<l>endif</l>
+<l>create_scaled_shape_model (Recorte, 'auto', 0, rad(360), 'auto', EscMin, EscMax, 'auto', 'auto', 'use_polarity', [8, 20, 20], 5, Modelo)</l>
+<l>return ()</l>
+</body>
+<docu id="modelo_sello">
+<parameters>
+<parameter id="Plantilla"/>
+<parameter id="EscMin"/>
+<parameter id="EscMax"/>
+<parameter id="Modelo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="modelos_cargar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="M" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Modelos de forma de «00» y «01» (varios por sello, uno por plantilla) y modelo Deep OCR en CPU.</c>
+<c>* Si falta una plantilla o el OCR no arranca, lanza excepción: sin modelos no se puede inspeccionar.</c>
+<l>create_dict (M)</l>
+<l>get_dict_tuple (X, 'vision.escala_min', EscMin)</l>
+<l>get_dict_tuple (X, 'vision.escala_max', EscMax)</l>
+<l>Claves := ['m00', 'm01']</l>
+<l>ClavesPeso := ['p00', 'p01']</l>
+<l>Plantillas := ['vision.plantillas_00', 'vision.plantillas_00_digitos', 'vision.plantillas_01', 'vision.plantillas_01_digitos']</l>
+<l>get_dict_tuple (X, 'vision.peso_digitos', PesoDigitos)</l>
+<c>* Plantilla completa (dígitos + cajetín) pesa 1; plantilla solo de dígitos pesa peso_digitos: detecta el sello sin cajetín, pero puntúa menos.</c>
+<l>for I := 0 to 1 by 1</l>
+<l>    Modelos := []</l>
+<l>    Pesos := []</l>
+<l>    for T := 0 to 1 by 1</l>
+<l>        get_dict_tuple (X, Plantillas[I * 2 + T], Lista)</l>
+<l>        tuple_split (Lista, ',', Rutas)</l>
+<l>        for J := 0 to |Rutas| - 1 by 1</l>
+<l>            read_image (Plantilla, Rutas[J])</l>
+<l>            modelo_sello (Plantilla, EscMin, EscMax, Modelo)</l>
+<l>            Modelos := [Modelos, Modelo]</l>
+<l>            Pesos := [Pesos, 1.0 - T * (1.0 - PesoDigitos)]</l>
+<l>        endfor</l>
+<l>    endfor</l>
+<l>    set_dict_tuple (M, Claves[I], Modelos)</l>
+<l>    set_dict_tuple (M, ClavesPeso[I], Pesos)</l>
+<l>endfor</l>
+<l>query_available_dl_devices (['runtime'], ['cpu'], Dispositivos)</l>
+<l>create_deep_ocr ('mode', 'auto', Ocr)</l>
+<l>set_deep_ocr_param (Ocr, 'device', Dispositivos[0])</l>
+<l>set_dict_tuple (M, 'ocr', Ocr)</l>
+<c>* La primera inferencia tarda: se hace ahora y no con la primera pieza.</c>
+<l>gen_image_const (Vacia, 'byte', 256, 256)</l>
+<l>apply_deep_ocr (Vacia, Ocr, 'auto', Resultado)</l>
+<l>return ()</l>
+</body>
+<docu id="modelos_cargar">
+<parameters>
+<parameter id="X"/>
+<parameter id="M"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="mejor_sello">
+<interface>
+<io>
+<par name="Imagen" base_type="iconic" dimension="0"/>
+</io>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Modelos" base_type="ctrl" dimension="0"/>
+<par name="Pesos" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Fila" base_type="ctrl" dimension="0"/>
+<par name="Col" base_type="ctrl" dimension="0"/>
+<par name="Ang" base_type="ctrl" dimension="0"/>
+<par name="Esc" base_type="ctrl" dimension="0"/>
+<par name="Score" base_type="ctrl" dimension="0"/>
+<par name="Mejor" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* [CLAVE] Busca cada plantilla de un sello con find_scaled_shape_model (cualquier posición, giro 0-360 y</c>
+<c>* escala) y se queda con la de más puntuación (las marcas del cajetín varían entre piezas); la</c>
+<c>* puntuación de cada plantilla se multiplica por su peso. Mejor = índice del modelo ganador. Score 0 si no hay ninguna.</c>
+<l>get_dict_tuple (X, 'vision.escala_min', EscMin)</l>
+<l>get_dict_tuple (X, 'vision.escala_max', EscMax)</l>
+<l>Fila := -1</l>
+<l>Col := -1</l>
+<l>Ang := 0</l>
+<l>Esc := 1</l>
+<l>Score := 0</l>
+<l>Mejor := 0</l>
+<l>for I := 0 to |Modelos| - 1 by 1</l>
+<l>    find_scaled_shape_model (Imagen, Modelos[I], 0, rad(360), EscMin, EscMax, 0.3, 1, 0.5, 'least_squares', 0, 0.8, F, C, A, E, S)</l>
+<l>    if (|S| &gt; 0)</l>
+<l>        S := S * Pesos[I]</l>
+<l>        if (S &gt; Score)</l>
+<l>            Fila := F</l>
+<l>            Col := C</l>
+<l>            Ang := A</l>
+<l>            Esc := E</l>
+<l>            Score := S</l>
+<l>            Mejor := I</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endfor</l>
+<l>return ()</l>
+</body>
+<docu id="mejor_sello">
+<parameters>
+<parameter id="Imagen"/>
+<parameter id="X"/>
+<parameter id="Modelos"/>
+<parameter id="Pesos"/>
+<parameter id="Fila"/>
+<parameter id="Col"/>
+<parameter id="Ang"/>
+<parameter id="Esc"/>
+<parameter id="Score"/>
+<parameter id="Mejor"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="contorno_sello">
+<interface>
+<oo>
+<par name="Contorno" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="Modelo" base_type="ctrl" dimension="0"/>
+<par name="Fila" base_type="ctrl" dimension="0"/>
+<par name="Col" base_type="ctrl" dimension="0"/>
+<par name="Ang" base_type="ctrl" dimension="0"/>
+<par name="Esc" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Contorno del modelo colocado donde se encontró (para dibujarlo).</c>
+<l>get_shape_model_contours (Base, Modelo, 1)</l>
+<l>hom_mat2d_identity (H0)</l>
+<l>hom_mat2d_scale (H0, Esc, Esc, 0, 0, H1)</l>
+<l>hom_mat2d_rotate (H1, Ang, 0, 0, H2)</l>
+<l>hom_mat2d_translate (H2, Fila, Col, H3)</l>
+<l>affine_trans_contour_xld (Base, Contorno, H3)</l>
+<l>return ()</l>
+</body>
+<docu id="contorno_sello">
+<parameters>
+<parameter id="Contorno"/>
+<parameter id="Modelo"/>
+<parameter id="Fila"/>
+<parameter id="Col"/>
+<parameter id="Ang"/>
+<parameter id="Esc"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="normalizar_serie">
+<interface>
+<ic>
+<par name="Texto" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Norm" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Deja solo letras y cifras y corrige las confusiones típicas del OCR sobre piezas fundidas:</c>
+<c>* O, Q, D, C -&gt; 0; B -&gt; 8; I, L -&gt; 1; S -&gt; 5; Z -&gt; 2; G -&gt; 6.</c>
+<l>tuple_regexp_replace (Texto, ['[^A-Za-z0-9]', 'replace_all'], '', S1)</l>
+<l>tuple_regexp_replace (S1, ['[OQDC]', 'replace_all', 'ignore_case'], '0', S2)</l>
+<l>tuple_regexp_replace (S2, ['B', 'replace_all', 'ignore_case'], '8', S3)</l>
+<l>tuple_regexp_replace (S3, ['[IL]', 'replace_all', 'ignore_case'], '1', S4)</l>
+<l>tuple_regexp_replace (S4, ['S', 'replace_all', 'ignore_case'], '5', S5)</l>
+<l>tuple_regexp_replace (S5, ['Z', 'replace_all', 'ignore_case'], '2', S6)</l>
+<l>tuple_regexp_replace (S6, ['G', 'replace_all', 'ignore_case'], '6', Norm)</l>
+<l>return ()</l>
+</body>
+<docu id="normalizar_serie">
+<parameters>
+<parameter id="Texto"/>
+<parameter id="Norm"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="puntuar_serie">
+<interface>
+<ic>
+<par name="Norm" base_type="ctrl" dimension="0"/>
+<par name="Esperada" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Coinc" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* [CLAVE] Caracteres que coinciden con el número esperado en el mejor alineamiento (0 a len(Esperada)).</c>
+<c>* Una lectura parcial (el número cortado por el borde de la vista) puntúa por lo que se ve.</c>
+<l>Coinc := 0</l>
+<l>LN := strlen(Norm)</l>
+<l>LE := strlen(Esperada)</l>
+<l>for Desfase := -(LE - 1) to LN - 1 by 1</l>
+<l>    N := 0</l>
+<l>    for J := 0 to LE - 1 by 1</l>
+<l>        K := Desfase + J</l>
+<l>        if (K &gt;= 0 and K &lt; LN)</l>
+<l>            if (Norm{K:K} == Esperada{J:J})</l>
+<l>                N := N + 1</l>
+<l>            endif</l>
+<l>        endif</l>
+<l>    endfor</l>
+<l>    Coinc := max([Coinc, N])</l>
+<l>endfor</l>
+<l>return ()</l>
+</body>
+<docu id="puntuar_serie">
+<parameters>
+<parameter id="Norm"/>
+<parameter id="Esperada"/>
+<parameter id="Coinc"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="confianza_palabra">
+<interface>
+<ic>
+<par name="Candidatos" base_type="ctrl" dimension="0"/>
+<par name="K" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Conf" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Confianza de una palabra del Deep OCR = la del carácter menos seguro.</c>
+<l>get_dict_tuple (Candidatos, K, Caracteres)</l>
+<l>Conf := 1.0</l>
+<l>for J := 0 to |Caracteres| - 1 by 1</l>
+<l>    get_dict_tuple (Caracteres[J], 'confidence', Cf)</l>
+<l>    Conf := min([Conf, Cf[0]])</l>
+<l>endfor</l>
+<l>return ()</l>
+</body>
+<docu id="confianza_palabra">
+<parameters>
+<parameter id="Candidatos"/>
+<parameter id="K"/>
+<parameter id="Conf"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="ocr_serie">
+<interface>
+<io>
+<par name="Imagen" base_type="iconic" dimension="0"/>
+</io>
+<oo>
+<par name="CajaSerie" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="M" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Texto" base_type="ctrl" dimension="0"/>
+<par name="Coinc" base_type="ctrl" dimension="0"/>
+<par name="Conf" base_type="ctrl" dimension="0"/>
+<par name="Roi" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* [CLAVE] Lee todo el texto de la vista (Deep OCR) y se queda con la palabra más parecida al número de serie.</c>
+<c>* Texto '' y Coinc 0 si no hay nada parecido. Roi = [r1, c1, r2, c2] de esa palabra, o -1.</c>
+<l>get_dict_tuple (M, 'ocr', Ocr)</l>
+<l>get_dict_tuple (X, 'vision.serie_esperada', Esperada)</l>
+<l>Texto := ''</l>
+<l>Coinc := 0</l>
+<l>Conf := 0.0</l>
+<l>Roi := [-1, -1, -1, -1]</l>
+<l>gen_empty_obj (CajaSerie)</l>
+<l>Mejor := -1</l>
+<l>try</l>
+<l>    apply_deep_ocr (Imagen, Ocr, 'auto', Resultado)</l>
+<l>    get_dict_tuple (Resultado, 'words', Palabras)</l>
+<l>    get_dict_tuple (Palabras, 'word', Textos)</l>
+<l>    if (|Textos| &gt; 0)</l>
+<l>        get_dict_tuple (Palabras, 'row', Filas)</l>
+<l>        get_dict_tuple (Palabras, 'col', Cols)</l>
+<l>        get_dict_tuple (Palabras, 'phi', Fis)</l>
+<l>        get_dict_tuple (Palabras, 'length1', L1)</l>
+<l>        get_dict_tuple (Palabras, 'length2', L2)</l>
+<l>        get_dict_tuple (Palabras, 'char_candidates', Candidatos)</l>
+<l>        for K := 0 to |Textos| - 1 by 1</l>
+<l>            normalizar_serie (Textos[K], Norm)</l>
+<l>            puntuar_serie (Norm, Esperada, N)</l>
+<l>            confianza_palabra (Candidatos[0], K, C)</l>
+<l>            if (N &gt; Coinc or (N == Coinc and N &gt; 0 and C &gt; Conf))</l>
+<l>                Coinc := N</l>
+<l>                Conf := C</l>
+<l>                Texto := Textos[K]</l>
+<l>                Mejor := K</l>
+<l>            endif</l>
+<l>        endfor</l>
+<l>        if (Mejor &gt;= 0)</l>
+<l>            gen_rectangle2_contour_xld (CajaSerie, Filas[Mejor], Cols[Mejor], Fis[Mejor], L1[Mejor], L2[Mejor])</l>
+<l>            smallest_rectangle1_xld (CajaSerie, R1, C1, R2, C2)</l>
+<l>            Roi := [round(R1), round(C1), round(R2), round(C2)]</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>catch (Ex)</l>
+<l>    log_msg (X, 'WARN', '', 'el OCR falló en esta vista (error ' + Ex[0] + ')')</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="ocr_serie">
+<parameters>
+<parameter id="Imagen"/>
+<parameter id="CajaSerie"/>
+<parameter id="X"/>
+<parameter id="M"/>
+<parameter id="Texto"/>
+<parameter id="Coinc"/>
+<parameter id="Conf"/>
+<parameter id="Roi"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="analizar_vista">
+<interface>
+<io>
+<par name="Imagen" base_type="iconic" dimension="0"/>
+</io>
+<oo>
+<par name="ContSellos" base_type="iconic" dimension="0"/>
+<par name="CajaSerie" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="M" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="R" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* [CLAVE] Analiza una vista (sellos + número de serie). R es un diccionario con: f00, f01 (puntuación de cada sello, 0 si no está),</c>
+<c>* serie, coinc, conf, roi, ancho, alto y ms (duración).</c>
+<l>count_seconds (T0)</l>
+<l>get_dict_tuple (X, 'vision.score_sello_min', Umbral)</l>
+<l>get_dict_tuple (X, 'vision.dist_sellos_min_px', DistMin)</l>
+<l>get_dict_tuple (M, 'm00', M00)</l>
+<l>get_dict_tuple (M, 'm01', M01)</l>
+<l>get_dict_tuple (M, 'p00', P00)</l>
+<l>get_dict_tuple (M, 'p01', P01)</l>
+<l>mejor_sello (Imagen, X, M00, P00, F0, C0, A0, E0, S0, I0)</l>
+<l>mejor_sello (Imagen, X, M01, P01, F1, C1, A1, E1, S1, I1)</l>
+<c>* Los dos modelos se parecen: si coinciden en el mismo sitio, es el sello de mayor puntuación.</c>
+<l>if (S0 &gt; 0 and S1 &gt; 0)</l>
+<l>    Dist := sqrt((F0 - F1) * (F0 - F1) + (C0 - C1) * (C0 - C1))</l>
+<l>    if (Dist &lt; DistMin)</l>
+<l>        if (S0 &gt;= S1)</l>
+<l>            S1 := 0</l>
+<l>        else</l>
+<l>            S0 := 0</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endif</l>
+<l>gen_empty_obj (ContSellos)</l>
+<l>if (S0 &gt;= Umbral)</l>
+<l>    contorno_sello (Cont0, M00[I0], F0, C0, A0, E0)</l>
+<l>    concat_obj (ContSellos, Cont0, ContSellos)</l>
+<l>endif</l>
+<l>if (S1 &gt;= Umbral)</l>
+<l>    contorno_sello (Cont1, M01[I1], F1, C1, A1, E1)</l>
+<l>    concat_obj (ContSellos, Cont1, ContSellos)</l>
+<l>endif</l>
+<l>ocr_serie (Imagen, CajaSerie, X, M, Texto, Coinc, Conf, Roi)</l>
+<l>get_image_size (Imagen, Ancho, Alto)</l>
+<l>count_seconds (T1)</l>
+<l>create_dict (R)</l>
+<l>set_dict_tuple (R, 'f00', S0)</l>
+<l>set_dict_tuple (R, 'f01', S1)</l>
+<l>set_dict_tuple (R, 'serie', Texto)</l>
+<l>set_dict_tuple (R, 'coinc', Coinc)</l>
+<l>set_dict_tuple (R, 'conf', Conf)</l>
+<l>set_dict_tuple (R, 'roi', Roi)</l>
+<l>set_dict_tuple (R, 'ancho', Ancho)</l>
+<l>set_dict_tuple (R, 'alto', Alto)</l>
+<l>set_dict_tuple (R, 'ms', round((T1 - T0) * 1000))</l>
+<l>return ()</l>
+</body>
+<docu id="analizar_vista">
+<parameters>
+<parameter id="Imagen"/>
+<parameter id="ContSellos"/>
+<parameter id="CajaSerie"/>
+<parameter id="X"/>
+<parameter id="M"/>
+<parameter id="R"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pintar_borde">
+<interface>
+<io>
+<par name="Contorno" base_type="iconic" dimension="0"/>
+<par name="R" base_type="iconic" dimension="0"/>
+<par name="G" base_type="iconic" dimension="0"/>
+<par name="B" base_type="iconic" dimension="0"/>
+</io>
+<oo>
+<par name="R2" base_type="iconic" dimension="0"/>
+<par name="G2" base_type="iconic" dimension="0"/>
+<par name="B2" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="H" base_type="ctrl" dimension="0"/>
+<par name="Cr" base_type="ctrl" dimension="0"/>
+<par name="Cg" base_type="ctrl" dimension="0"/>
+<par name="Cb" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Dibuja el contorno (transformado con H) con 3 px de grosor en color (Cr, Cg, Cb). paint_region y</c>
+<c>* paint_xld usan solo el primer valor de Grayval en imágenes de 3 canales, de ahí un canal a la vez.</c>
+<l>affine_trans_contour_xld (Contorno, Trans, H)</l>
+<l>gen_region_contour_xld (Trans, Borde, 'margin')</l>
+<l>dilation_circle (Borde, Grueso, 1.5)</l>
+<l>paint_region (Grueso, R, R2, Cr, 'fill')</l>
+<l>paint_region (Grueso, G, G2, Cg, 'fill')</l>
+<l>paint_region (Grueso, B, B2, Cb, 'fill')</l>
+<l>return ()</l>
+</body>
+<docu id="pintar_borde">
+<parameters>
+<parameter id="Contorno"/>
+<parameter id="R"/>
+<parameter id="G"/>
+<parameter id="B"/>
+<parameter id="R2"/>
+<parameter id="G2"/>
+<parameter id="B2"/>
+<parameter id="H"/>
+<parameter id="Cr"/>
+<parameter id="Cg"/>
+<parameter id="Cb"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="imagen_guardar">
+<interface>
+<io>
+<par name="Imagen" base_type="iconic" dimension="0"/>
+<par name="ContSellos" base_type="iconic" dimension="0"/>
+<par name="CajaSerie" base_type="iconic" dimension="0"/>
+</io>
+<oo>
+<par name="Mini" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Pieza" base_type="ctrl" dimension="0"/>
+<par name="Paso" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ruta" base_type="ctrl" dimension="0"/>
+<par name="Factor" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Miniatura de la vista (Mini, sin anotar, para el disco) y JPEG anotado (sellos en verde, número en</c>
+<c>* amarillo). Ruta '' si falla: la imagen anotada es informativa y nunca debe parar la inspección.</c>
+<l>Ruta := ''</l>
+<l>get_dict_tuple (X, 'imagenes.ancho_px', AnchoPx)</l>
+<l>get_image_size (Imagen, Ancho, Alto)</l>
+<c>* con enteros / es división entera (480/768 = 0): de ahí el * 1.0</c>
+<l>Factor := min([1.0, AnchoPx * 1.0 / Ancho])</l>
+<l>zoom_image_factor (Imagen, Mini, Factor, Factor, 'bilinear')</l>
+<l>try</l>
+<l>    get_dict_tuple (X, 'imagenes.carpeta', Carpeta)</l>
+<l>    get_dict_tuple (X, 'imagenes.calidad', Calidad)</l>
+<l>    copy_image (Mini, R)</l>
+<l>    copy_image (Mini, G)</l>
+<l>    copy_image (Mini, B)</l>
+<l>    hom_mat2d_identity (H0)</l>
+<l>    hom_mat2d_scale (H0, Factor, Factor, 0, 0, H)</l>
+<l>    count_obj (ContSellos, NSellos)</l>
+<l>    if (NSellos &gt; 0)</l>
+<l>        pintar_borde (ContSellos, R, G, B, R, G, B, H, 0, 255, 0)</l>
+<l>    endif</l>
+<l>    count_obj (CajaSerie, NCaja)</l>
+<l>    if (NCaja &gt; 0)</l>
+<l>        pintar_borde (CajaSerie, R, G, B, R, G, B, H, 255, 220, 0)</l>
+<l>    endif</l>
+<l>    compose3 (R, G, B, Color)</l>
+<l>    file_exists (Carpeta, Existe)</l>
+<l>    if (not Existe)</l>
+<l>        make_dir (Carpeta)</l>
+<l>    endif</l>
+<l>    Fichero := Carpeta + '/' + Pieza + '_' + Paso$'02d' + '.jpg'</l>
+<l>    write_image (Color, 'jpeg ' + round(Calidad)$'d', 0, Fichero)</l>
+<l>    Ruta := Fichero</l>
+<l>catch (Ex)</l>
+<l>    dev_get_exception_data (Ex, 'error_message', Mensaje)</l>
+<l>    log_msg (X, 'WARN', Pieza, 'no se pudo guardar la imagen anotada (error ' + Ex[0] + ': ' + Mensaje + ')')</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="imagen_guardar">
+<parameters>
+<parameter id="Imagen"/>
+<parameter id="ContSellos"/>
+<parameter id="CajaSerie"/>
+<parameter id="Mini"/>
+<parameter id="X"/>
+<parameter id="Pieza"/>
+<parameter id="Paso"/>
+<parameter id="Ruta"/>
+<parameter id="Factor"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="disco_montar">
+<interface>
+<oo>
+<par name="Disco" base_type="iconic" dimension="0"/>
+</oo>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Ruta" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* [CLAVE] Reconstruye la cara de la pieza: cada miniatura limpia se gira de vuelta (ángulo del robot</c>
+<c>* menos el de la primera vista) alrededor del eje de giro (disco.eje_fila, eje_col, en píxeles de la</c>
+<c>* imagen completa; disco.sentido +1 si la pieza gira en contra del reloj en la imagen) y se pega</c>
+<c>* sobre un lienzo cuadrado centrado en el eje. Guarda &lt;id&gt;_disco.jpg. Ruta '' si no se pudo.</c>
+<l>Ruta := ''</l>
+<l>gen_empty_obj (Disco)</l>
+<l>get_dict_tuple (P, 'vistas', N)</l>
+<l>if (N == 0)</l>
+<l>    return ()</l>
+<l>endif</l>
+<l>try</l>
+<l>    get_dict_tuple (X, 'disco.eje_fila', EjeFila)</l>
+<l>    get_dict_tuple (X, 'disco.eje_col', EjeCol)</l>
+<l>    get_dict_tuple (X, 'disco.sentido', Sentido)</l>
+<l>    get_dict_tuple (X, 'imagenes.carpeta', Carpeta)</l>
+<l>    get_dict_tuple (X, 'imagenes.calidad', Calidad)</l>
+<l>    get_dict_tuple (P, 'id', Id)</l>
+<l>    get_dict_tuple (P, 'factor', Factor)</l>
+<l>    get_dict_tuple (P, 'ang_0', Ang0)</l>
+<l>    get_dict_object (Mini, P, 'vista_0')</l>
+<l>    get_image_size (Mini, Ancho, Alto)</l>
+<l>    Fila := EjeFila * Factor</l>
+<l>    Col := EjeCol * Factor</l>
+<l>    Radio := ceil(max([sqrt(Fila * Fila + Col * Col), sqrt(Fila * Fila + (Ancho - Col) * (Ancho - Col)), sqrt((Alto - Fila) * (Alto - Fila) + Col * Col), sqrt((Alto - Fila) * (Alto - Fila) + (Ancho - Col) * (Ancho - Col))]))</l>
+<l>    gen_image_const (Disco, 'byte', 2 * Radio, 2 * Radio)</l>
+<l>    for K := 0 to N - 1 by 1</l>
+<l>        get_dict_object (Mini, P, 'vista_' + K)</l>
+<l>        get_dict_tuple (P, 'ang_' + K, Ang)</l>
+<l>        hom_mat2d_identity (H0)</l>
+<l>        hom_mat2d_rotate (H0, -Sentido * rad(Ang - Ang0), Fila, Col, H1)</l>
+<l>        hom_mat2d_translate (H1, Radio - Fila, Radio - Col, H2)</l>
+<l>        affine_trans_image_size (Mini, Girada, H2, 'bilinear', 2 * Radio, 2 * Radio)</l>
+<l>        paint_gray (Girada, Disco, Disco)</l>
+<l>    endfor</l>
+<l>    file_exists (Carpeta, Existe)</l>
+<l>    if (not Existe)</l>
+<l>        make_dir (Carpeta)</l>
+<l>    endif</l>
+<l>    Ruta := Carpeta + '/' + Id + '_disco.jpg'</l>
+<l>    write_image (Disco, 'jpeg ' + round(Calidad)$'d', 0, Ruta)</l>
+<l>catch (Ex)</l>
+<l>    Ruta := ''</l>
+<l>    log_msg (X, 'WARN', '', 'no se pudo montar el disco (error ' + Ex[0] + ')')</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="disco_montar">
+<parameters>
+<parameter id="Disco"/>
+<parameter id="X"/>
+<parameter id="P"/>
+<parameter id="Ruta"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="imagenes_limpiar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Conserva solo las últimas imagenes.max imágenes anotadas (los nombres empiezan por la fecha).</c>
+<l>try</l>
+<l>    get_dict_tuple (X, 'imagenes.carpeta', Carpeta)</l>
+<l>    get_dict_tuple (X, 'imagenes.max', Max)</l>
+<l>    list_files (Carpeta, 'files', Ficheros)</l>
+<l>    tuple_regexp_select (Ficheros, '\\.jpg$', Jpg)</l>
+<l>    if (|Jpg| &gt; Max)</l>
+<l>        tuple_sort (Jpg, Orden)</l>
+<l>        for I := 0 to |Orden| - Max - 1 by 1</l>
+<l>            delete_file (Orden[I])</l>
+<l>        endfor</l>
+<l>    endif</l>
+<l>catch (Ex)</l>
+<l>endtry</l>
+<l>return ()</l>
+</body>
+<docu id="imagenes_limpiar">
+<parameters>
+<parameter id="X"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="ui_mostrar">
+<interface>
+<io>
+<par name="Imagen" base_type="iconic" dimension="0"/>
+<par name="ContSellos" base_type="iconic" dimension="0"/>
+<par name="CajaSerie" base_type="iconic" dimension="0"/>
+</io>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Lineas" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Ventana de HDevelop con la vista, los sellos hallados y el estado. Un fallo al dibujar no para nada.</c>
+<l>get_dict_tuple (X, 'ejecucion.visualizar', Visualizar)</l>
+<l>if (Visualizar)</l>
+<l>    try</l>
+<l>        get_image_size (Imagen, Ancho, Alto)</l>
+<l>        get_dict_tuple (X, 's.ventana_abierta', Abierta)</l>
+<l>        if (not Abierta)</l>
+<l>            dev_open_window (0, 0, 900, 900 * Alto / Ancho, 'black', Ventana)</l>
+<l>            set_display_font (Ventana, 14, 'mono', 'true', 'false')</l>
+<l>            set_dict_tuple (X, 's.ventana', Ventana)</l>
+<l>            set_dict_tuple (X, 's.ventana_abierta', 1)</l>
+<l>        endif</l>
+<l>        get_dict_tuple (X, 's.ventana', Ventana)</l>
+<l>        dev_set_window (Ventana)</l>
+<l>        dev_set_part (0, 0, Alto - 1, Ancho - 1)</l>
+<l>        dev_display (Imagen)</l>
+<l>        dev_set_line_width (3)</l>
+<c>* dev_display falla con un objeto vacío (1301): solo se dibuja si hay algo</c>
+<l>        count_obj (ContSellos, NSellos)</l>
+<l>        if (NSellos &gt; 0)</l>
+<l>            dev_set_color ('green')</l>
+<l>            dev_display (ContSellos)</l>
+<l>        endif</l>
+<l>        count_obj (CajaSerie, NCaja)</l>
+<l>        if (NCaja &gt; 0)</l>
+<l>            dev_set_color ('yellow')</l>
+<l>            dev_display (CajaSerie)</l>
+<l>        endif</l>
+<l>        dev_disp_text (Lineas, 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>        get_dict_tuple (X, 'ejecucion.pausa_vista_s', Pausa)</l>
+<l>        if (Pausa &gt; 0)</l>
+<l>            wait_seconds (Pausa)</l>
+<l>        endif</l>
+<l>    catch (Ex)</l>
+<l>        log_msg (X, 'WARN', '', 'no se pudo dibujar la ventana (error ' + Ex[0] + ')')</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="ui_mostrar">
+<parameters>
+<parameter id="Imagen"/>
+<parameter id="ContSellos"/>
+<parameter id="CajaSerie"/>
+<parameter id="X"/>
+<parameter id="Lineas"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_crear">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="Ciclo" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="P" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<l>get_dict_tuple (X, 's.n_ids', N)</l>
+<l>set_dict_tuple (X, 's.n_ids', N + 1)</l>
+<l>ahora_id (Fecha)</l>
+<l>ahora_iso (Ts)</l>
+<l>count_seconds (T)</l>
+<l>create_dict (P)</l>
+<l>set_dict_tuple (P, 'id', Fecha + '-' + (N + 1)$'03d')</l>
+<l>set_dict_tuple (P, 'ciclo', Ciclo)</l>
+<l>set_dict_tuple (P, 'ts_ini', Ts)</l>
+<l>set_dict_tuple (P, 't_ini', T)</l>
+<l>set_dict_tuple (P, 'paso', 0)</l>
+<l>set_dict_tuple (P, 'vistas', 0)</l>
+<l>set_dict_tuple (P, 'giro_total', 0.0)</l>
+<l>set_dict_tuple (P, 'f00', 0.0)</l>
+<l>set_dict_tuple (P, 'f01', 0.0)</l>
+<l>set_dict_tuple (P, 'serie', '')</l>
+<l>set_dict_tuple (P, 'coinc', 0)</l>
+<l>set_dict_tuple (P, 'conf', 0.0)</l>
+<l>set_dict_tuple (P, 'roi', [-1, -1, -1, -1])</l>
+<l>set_dict_tuple (P, 'seq_pend', -1)</l>
+<l>set_dict_tuple (P, 'angulo', 0.0)</l>
+<l>set_dict_tuple (P, 'reint_vista', 0)</l>
+<l>set_dict_tuple (P, 'recuperaciones', 0)</l>
+<l>set_dict_tuple (P, 'disco', '')</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_crear">
+<parameters>
+<parameter id="X"/>
+<parameter id="Ciclo"/>
+<parameter id="P"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_incorporar">
+<interface>
+<ic>
+<par name="P" base_type="ctrl" dimension="0"/>
+<par name="R" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Se queda con la mejor lectura de cada elemento entre todas las vistas de la pieza.</c>
+<l>get_dict_tuple (R, 'f00', A)</l>
+<l>get_dict_tuple (P, 'f00', B)</l>
+<l>if (A &gt; B)</l>
+<l>    set_dict_tuple (P, 'f00', A)</l>
+<l>endif</l>
+<l>get_dict_tuple (R, 'f01', A)</l>
+<l>get_dict_tuple (P, 'f01', B)</l>
+<l>if (A &gt; B)</l>
+<l>    set_dict_tuple (P, 'f01', A)</l>
+<l>endif</l>
+<l>get_dict_tuple (R, 'coinc', Cn)</l>
+<l>get_dict_tuple (R, 'conf', Cf)</l>
+<l>get_dict_tuple (P, 'coinc', Pn)</l>
+<l>get_dict_tuple (P, 'conf', Pc)</l>
+<l>if (Cn &gt; Pn or (Cn == Pn and Cn &gt; 0 and Cf &gt; Pc))</l>
+<l>    get_dict_tuple (R, 'serie', Serie)</l>
+<l>    get_dict_tuple (R, 'roi', Roi)</l>
+<l>    set_dict_tuple (P, 'serie', Serie)</l>
+<l>    set_dict_tuple (P, 'coinc', Cn)</l>
+<l>    set_dict_tuple (P, 'conf', Cf)</l>
+<l>    set_dict_tuple (P, 'roi', Roi)</l>
+<l>endif</l>
+<l>get_dict_tuple (P, 'vistas', V)</l>
+<l>set_dict_tuple (P, 'vistas', V + 1)</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_incorporar">
+<parameters>
+<parameter id="P"/>
+<parameter id="R"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_clase">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Clase" base_type="ctrl" dimension="0"/>
+<par name="ClaseTxt" base_type="ctrl" dimension="0"/>
+<par name="Faltan" base_type="ctrl" dimension="0"/>
+<par name="Completa" base_type="ctrl" dimension="0"/>
+<par name="Ok00" base_type="ctrl" dimension="0"/>
+<par name="Ok01" base_type="ctrl" dimension="0"/>
+<par name="SerieOk" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* [CLAVE] Clasifica con lo visto hasta ahora. Si faltan varios elementos manda el primero en el orden</c>
+<c>* 00, 01, serie. El número de serie es correcto si coinciden todas sus cifras con la confianza mínima;</c>
+<c>* incorrecto si hay un número pero no coincide (o la lectura es poco fiable, R2); ausente si no hay</c>
+<c>* nada parecido.</c>
+<l>get_dict_tuple (X, 'vision.score_sello_min', Umbral)</l>
+<l>get_dict_tuple (X, 'vision.serie_esperada', Esperada)</l>
+<l>get_dict_tuple (X, 'vision.serie_coinc_min', CoincMin)</l>
+<l>get_dict_tuple (X, 'vision.conf_min', ConfMin)</l>
+<l>get_dict_tuple (P, 'f00', F00)</l>
+<l>get_dict_tuple (P, 'f01', F01)</l>
+<l>get_dict_tuple (P, 'coinc', Coinc)</l>
+<l>get_dict_tuple (P, 'conf', Conf)</l>
+<l>Ok00 := (F00 &gt;= Umbral)</l>
+<l>Ok01 := (F01 &gt;= Umbral)</l>
+<l>SerieOk := (Coinc &gt;= strlen(Esperada) and Conf &gt;= ConfMin)</l>
+<l>Lista := []</l>
+<l>if (not Ok00)</l>
+<l>    Lista := [Lista, '00']</l>
+<l>endif</l>
+<l>if (not Ok01)</l>
+<l>    Lista := [Lista, '01']</l>
+<l>endif</l>
+<l>if (not SerieOk)</l>
+<l>    Lista := [Lista, 'serie']</l>
+<l>endif</l>
+<l>Completa := (|Lista| == 0)</l>
+<c>* tuple_join de una tupla vacía devuelve una tupla vacía y vaciaría todo mensaje que la use</c>
+<l>Faltan := ''</l>
+<l>if (not Completa)</l>
+<l>    tuple_join (Lista, ' ', Faltan)</l>
+<l>endif</l>
+<l>if (not Ok00)</l>
+<l>    Clase := 1</l>
+<l>    ClaseTxt := 'FALTA_00'</l>
+<l>elseif (not Ok01)</l>
+<l>    Clase := 2</l>
+<l>    ClaseTxt := 'FALTA_01'</l>
+<l>elseif (Coinc &lt; CoincMin)</l>
+<l>    Clase := 3</l>
+<l>    ClaseTxt := 'SERIE_AUSENTE'</l>
+<l>elseif (not SerieOk)</l>
+<l>    Clase := 4</l>
+<l>    ClaseTxt := 'SERIE_INCORRECTA'</l>
+<l>else</l>
+<l>    Clase := 0</l>
+<l>    ClaseTxt := 'OK'</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_clase">
+<parameters>
+<parameter id="X"/>
+<parameter id="P"/>
+<parameter id="Clase"/>
+<parameter id="ClaseTxt"/>
+<parameter id="Faltan"/>
+<parameter id="Completa"/>
+<parameter id="Ok00"/>
+<parameter id="Ok01"/>
+<parameter id="SerieOk"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="vista_inspeccionar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="M" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Fallo" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* [CLAVE] Una vista: comprueba que el robot está quieto con dato fresco, captura, vuelve a comprobar que no</c>
+<c>* se movió durante la captura (no se analiza una pieza en movimiento), analiza y lo cuenta.</c>
+<c>* Fallo: '' | 'enlace' | 'pieza_cambiada' | 'robot_no_listo' | 'camara' | 'se_movio'</c>
+<l>Fallo := ''</l>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (P, 'ciclo', Ciclo)</l>
+<l>get_dict_tuple (P, 'paso', Paso)</l>
+<l>robot_estado (X, F1, C1, SH1, A1, Est1)</l>
+<l>if (Est1 != 'ok')</l>
+<l>    Fallo := 'enlace'</l>
+<l>elseif (C1 != Ciclo)</l>
+<l>    Fallo := 'pieza_cambiada'</l>
+<l>elseif (F1 != 'EN_POSICION')</l>
+<l>    Fallo := 'robot_no_listo'</l>
+<l>endif</l>
+<l>if (Fallo == '')</l>
+<l>    cam_capturar (Imagen, X, OkCam)</l>
+<l>    if (not OkCam)</l>
+<l>        Fallo := 'camara'</l>
+<l>    endif</l>
+<l>endif</l>
+<l>if (Fallo == '')</l>
+<l>    robot_estado (X, F2, C2, SH2, A2, Est2)</l>
+<l>    if (Est2 != 'ok')</l>
+<l>        Fallo := 'enlace'</l>
+<l>    elseif (F2 != 'EN_POSICION' or C2 != C1 or SH2 != SH1)</l>
+<l>        Fallo := 'se_movio'</l>
+<l>    endif</l>
+<l>endif</l>
+<l>if (Fallo == '')</l>
+<l>    get_dict_tuple (X, 'tiempos.t_ocupado_s', Ocupado)</l>
+<l>    vcp_latido (X, Ocupado, OkLatido)</l>
+<l>    if (not OkLatido)</l>
+<l>        Fallo := 'enlace'</l>
+<l>    endif</l>
+<l>endif</l>
+<l>if (Fallo == '')</l>
+<l>    analizar_vista (Imagen, ContSellos, CajaSerie, X, M, R)</l>
+<l>    pieza_incorporar (P, R)</l>
+<l>    get_dict_tuple (R, 'f00', S0)</l>
+<l>    get_dict_tuple (R, 'f01', S1)</l>
+<l>    get_dict_tuple (R, 'serie', Serie)</l>
+<l>    get_dict_tuple (R, 'coinc', Coinc)</l>
+<l>    get_dict_tuple (R, 'conf', Conf)</l>
+<l>    get_dict_tuple (R, 'roi', Roi)</l>
+<l>    get_dict_tuple (R, 'ancho', Ancho)</l>
+<l>    get_dict_tuple (R, 'alto', Alto)</l>
+<l>    get_dict_tuple (R, 'ms', Ms)</l>
+<l>    set_dict_tuple (P, 'angulo', A1)</l>
+<l>    imagen_guardar (Imagen, ContSellos, CajaSerie, Mini, X, Id, Paso, Ruta, Factor)</l>
+<l>    imagenes_limpiar (X)</l>
+<l>    set_dict_object (Mini, P, 'vista_' + Paso)</l>
+<l>    set_dict_tuple (P, 'ang_' + Paso, A1)</l>
+<l>    set_dict_tuple (P, 'factor', Factor)</l>
+<l>    kv (['paso', 'angulo', 'f00', 'f01', 'serie', 'coinc', 'conf', 'fichero', 'roi_r1', 'roi_c1', 'roi_r2', 'roi_c2', 'ancho', 'alto', 'ms'], [Paso, A1, S0, S1, Serie, Coinc, Conf, Ruta, Roi[0], Roi[1], Roi[2], Roi[3], Ancho, Alto, Ms], [0, 1, 3, 3, -1, 0, 3, -1, 0, 0, 0, 0, 0, 0, 0], Extra)</l>
+<l>    vcp_info (X, 'imagen', Extra, Id)</l>
+<l>    log_msg (X, 'INFO', Id, 'vista ' + Paso + ' (' + A1$'.0f' + ' grados): 00=' + S0$'.2f' + ' 01=' + S1$'.2f' + ' serie=[' + Serie + '] coinc=' + Coinc + ' conf=' + Conf$'.2f' + ' ' + Ms + ' ms')</l>
+<l>    pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa, Ok00, Ok01, SerieOk)</l>
+<l>    Lineas := ['Pieza ' + Id + '  vista ' + Paso + '  robot a ' + A1$'.0f' + ' grados', '00: ' + S0$'.2f' + '   01: ' + S1$'.2f', 'serie: ' + Serie + '  (' + Coinc + ' de 9, conf ' + Conf$'.2f' + ')', 'de momento: ' + ClaseTxt]</l>
+<l>    ui_mostrar (Imagen, ContSellos, CajaSerie, X, Lineas)</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="vista_inspeccionar">
+<parameters>
+<parameter id="X"/>
+<parameter id="M"/>
+<parameter id="P"/>
+<parameter id="Fallo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_ordenar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+<par name="Cmd" base_type="ctrl" dimension="0"/>
+<par name="Clase" base_type="ctrl" dimension="0"/>
+<par name="ClaseTxt" base_type="ctrl" dimension="0"/>
+<par name="TMax" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Fallo" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* Envía ROTAR o APILAR y espera a que el robot la termine. Una orden pendiente de una conexión</c>
+<c>* anterior se reenvía con su seq (el módulo es idempotente). Un nak 'no_listo' se reintenta con</c>
+<c>* otro seq. Fallo: '' | 'enlace' | 'rechazada' | 'timeout_orden' | 'error_robot'</c>
+<l>get_dict_tuple (X, 'vision.paso_grados', Grados)</l>
+<l>get_dict_tuple (X, 'tiempos.tol_angulo_deg', Tol)</l>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (P, 'angulo', AnguloAntes)</l>
+<l>Fallo := ''</l>
+<l>Intentos := 0</l>
+<l>Seguir := 1</l>
+<l>while (Seguir)</l>
+<l>    Seguir := 0</l>
+<l>    get_dict_tuple (P, 'seq_pend', SeqPend)</l>
+<l>    robot_orden (X, Cmd, Id, Grados, Clase, ClaseTxt, SeqPend, Seq, Resultado)</l>
+<l>    if (Resultado == 'ack')</l>
+<l>        set_dict_tuple (P, 'seq_pend', Seq)</l>
+<l>        if (Cmd == 'ROTAR')</l>
+<l>            log_msg (X, 'INFO', Id, 'orden ROTAR ' + Grados$'.0f' + ' grados aceptada (seq ' + Seq + ')')</l>
+<l>        else</l>
+<l>            log_msg (X, 'INFO', Id, 'orden APILAR clase ' + Clase + ' ' + ClaseTxt + ' aceptada (seq ' + Seq + ')')</l>
+<l>        endif</l>
+<l>    elseif (Resultado == 'enlace')</l>
+<l>        Fallo := 'enlace'</l>
+<l>    elseif (Resultado == 'nak:no_listo' and Intentos &lt; 2)</l>
+<l>        log_msg (X, 'WARN', Id, 'orden ' + Cmd + ' rechazada (robot no listo): reintento')</l>
+<l>        set_dict_tuple (P, 'seq_pend', -1)</l>
+<l>        Intentos := Intentos + 1</l>
+<l>        wait_seconds (0.5)</l>
+<l>        Seguir := 1</l>
+<l>    else</l>
+<l>        Fallo := 'rechazada'</l>
+<l>        set_dict_tuple (P, 'seq_pend', -1)</l>
+<l>        log_msg (X, 'ERROR', Id, 'orden ' + Cmd + ' rechazada: ' + Resultado)</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>if (Fallo == '')</l>
+<l>    get_dict_tuple (P, 'seq_pend', Seq)</l>
+<l>    robot_esperar_fin (X, Seq, Cmd, TMax, Final, AnguloAhora)</l>
+<l>    if (Final == 'hecho')</l>
+<l>        set_dict_tuple (P, 'seq_pend', -1)</l>
+<l>        if (Cmd == 'ROTAR')</l>
+<l>            Dif := fmod(AnguloAhora - AnguloAntes - Grados, 360.0)</l>
+<l>            Dif := min([abs(Dif), 360.0 - abs(Dif)])</l>
+<l>            if (Dif &gt; Tol)</l>
+<l>                log_msg (X, 'WARN', Id, 'el robot giró ' + (AnguloAhora - AnguloAntes)$'.1f' + ' grados y se pidieron ' + Grados$'.1f')</l>
+<l>            endif</l>
+<l>            get_dict_tuple (P, 'giro_total', Giro)</l>
+<l>            set_dict_tuple (P, 'giro_total', Giro + Grados)</l>
+<l>            get_dict_tuple (P, 'paso', Paso)</l>
+<l>            set_dict_tuple (P, 'paso', Paso + 1)</l>
+<l>        endif</l>
+<l>    elseif (Final == 'timeout')</l>
+<l>        Fallo := 'timeout_orden'</l>
+<l>        log_msg (X, 'ERROR', Id, 'el robot no terminó ' + Cmd + ' en ' + TMax$'.0f' + ' s')</l>
+<l>    elseif (Final == 'error_robot')</l>
+<l>        Fallo := 'error_robot'</l>
+<l>        log_msg (X, 'ERROR', Id, 'el robot informa de un error durante ' + Cmd)</l>
+<l>    else</l>
+<l>        Fallo := 'enlace'</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_ordenar">
+<parameters>
+<parameter id="X"/>
+<parameter id="P"/>
+<parameter id="Cmd"/>
+<parameter id="Clase"/>
+<parameter id="ClaseTxt"/>
+<parameter id="TMax"/>
+<parameter id="Fallo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_recuperar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+</ic>
+<oc>
+<par name="Seguir" base_type="ctrl" dimension="0"/>
+</oc>
+</interface>
+<body>
+<c>* El enlace cayó con la pieza en curso. Reconecta y solo sigue si el robot sigue con la misma pieza</c>
+<c>* (mismo ciclo); si no, la pieza se da por perdida. Como mucho 3 recuperaciones por pieza.</c>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (P, 'ciclo', Ciclo)</l>
+<l>get_dict_tuple (P, 'recuperaciones', N)</l>
+<l>set_dict_tuple (P, 'recuperaciones', N + 1)</l>
+<l>Seguir := 0</l>
+<l>if (N &lt; 3)</l>
+<l>    vcp_conectar (X, Ok)</l>
+<l>    if (Ok)</l>
+<l>        robot_estado (X, Fase, C, SH, A, Estado)</l>
+<l>        if (Estado == 'ok' and C == Ciclo and Fase != 'ERROR')</l>
+<l>            Seguir := 1</l>
+<l>            log_msg (X, 'INFO', Id, 'enlace recuperado: la pieza sigue en el robot, continúo')</l>
+<l>        else</l>
+<l>            log_msg (X, 'WARN', Id, 'enlace recuperado pero el robot ya no tiene esta pieza (ciclo ' + C + ')')</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_recuperar">
+<parameters>
+<parameter id="X"/>
+<parameter id="P"/>
+<parameter id="Seguir"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_cerrar">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+<par name="Clase" base_type="ctrl" dimension="0"/>
+<par name="ClaseTxt" base_type="ctrl" dimension="0"/>
+<par name="Fallo" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Cierra la pieza: la cuenta, la anota en el log y manda pieza_fin al módulo.</c>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (P, 'ciclo', Ciclo)</l>
+<l>get_dict_tuple (P, 'ts_ini', TsIni)</l>
+<l>get_dict_tuple (P, 't_ini', TIni)</l>
+<l>get_dict_tuple (P, 'vistas', Vistas)</l>
+<l>get_dict_tuple (P, 'giro_total', Giro)</l>
+<l>get_dict_tuple (P, 'serie', Serie)</l>
+<l>get_dict_tuple (P, 'conf', Conf)</l>
+<l>get_dict_tuple (P, 'disco', Disco)</l>
+<l>pieza_clase (X, P, ClaseVista, TxtVista, Faltan, Completa, Ok00, Ok01, SerieOk)</l>
+<l>ahora_iso (TsFin)</l>
+<l>count_seconds (T)</l>
+<l>Ms := round((T - TIni) * 1000)</l>
+<l>kv (['ciclo', 'clase', 'clase_txt', 'faltan', 'fallo', 'serie', 'conf', 'vistas', 'giro_total', 'ms', 'ts_ini', 'ts_fin', 'disco'], [Ciclo, Clase, ClaseTxt, Faltan, Fallo, Serie, Conf, Vistas, Giro, Ms, TsIni, TsFin, Disco], [0, 0, -1, -1, -1, -1, 3, 0, 1, 0, -1, -1, -1], Extra)</l>
+<l>vcp_info (X, 'pieza_fin', Extra, Id)</l>
+<l>get_dict_tuple (X, 's.n_piezas', NP)</l>
+<l>set_dict_tuple (X, 's.n_piezas', NP + 1)</l>
+<l>set_dict_tuple (X, 's.ciclo_visto', Ciclo)</l>
+<l>get_dict_tuple (X, 's.n_clase_' + Clase, NC)</l>
+<l>set_dict_tuple (X, 's.n_clase_' + Clase, NC + 1)</l>
+<l>get_dict_tuple (X, 's.ms_total', MsTotal)</l>
+<l>set_dict_tuple (X, 's.ms_total', MsTotal + Ms)</l>
+<l>Nivel := 'INFO'</l>
+<l>if (Clase == 9)</l>
+<l>    Nivel := 'ERROR'</l>
+<l>endif</l>
+<l>log_msg (X, Nivel, Id, 'pieza terminada: clase ' + Clase + ' ' + ClaseTxt + ', faltan [' + Faltan + '], ' + Vistas + ' vistas, ' + Giro$'.0f' + ' grados, ' + Ms + ' ms ' + Fallo)</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_cerrar">
+<parameters>
+<parameter id="X"/>
+<parameter id="P"/>
+<parameter id="Clase"/>
+<parameter id="ClaseTxt"/>
+<parameter id="Fallo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_ciclo">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="M" base_type="ctrl" dimension="0"/>
+<par name="Ciclo" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* [CLAVE] Una pieza de principio a fin: pieza_ini, vistas con giros hasta completar SIEMPRE la vuelta,</c>
+<c>* clasificación, disco, orden de apilar y pieza_fin. Ante un fallo del sistema la pieza se aparta (clase 9).</c>
+<l>pieza_crear (X, Ciclo, P)</l>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (X, 'vision.paso_grados', Paso)</l>
+<l>get_dict_tuple (X, 'tiempos.t_giro_max_s', TGiro)</l>
+<l>get_dict_tuple (X, 'tiempos.t_apilar_max_s', TApilar)</l>
+<l>get_dict_tuple (X, 'tiempos.t_pieza_max_s', TPieza)</l>
+<l>get_dict_tuple (X, 'tiempos.poll_s', Poll)</l>
+<l>NVistas := ceil(360.0 / Paso)</l>
+<l>log_msg (X, 'INFO', Id, 'pieza nueva (ciclo ' + Ciclo + ')')</l>
+<l>kv (['ciclo'], [Ciclo], [0], Extra)</l>
+<l>vcp_info (X, 'pieza_ini', Extra, Id)</l>
+<l>Estado := 'inspeccionar'</l>
+<l>Clase := 0</l>
+<l>ClaseTxt := 'OK'</l>
+<l>Motivo := ''</l>
+<l>while (Estado != 'fin')</l>
+<l>    Fallo := ''</l>
+<l>    if (Estado == 'inspeccionar')</l>
+<l>        vista_inspeccionar (X, M, P, Fallo)</l>
+<l>        if (Fallo == '')</l>
+<l>            pieza_clase (X, P, Clase, ClaseTxt, Faltan, Completa, Ok00, Ok01, SerieOk)</l>
+<l>            get_dict_tuple (P, 'paso', NumPaso)</l>
+<l>            if (NumPaso + 1 &gt;= NVistas)</l>
+<l>                Estado := 'apilar'</l>
+<l>            else</l>
+<l>                Estado := 'rotar'</l>
+<l>            endif</l>
+<l>        endif</l>
+<l>    elseif (Estado == 'rotar')</l>
+<l>        pieza_ordenar (X, P, 'ROTAR', 0, '', TGiro, Fallo)</l>
+<l>        if (Fallo == '')</l>
+<l>            Estado := 'inspeccionar'</l>
+<l>        endif</l>
+<l>    elseif (Estado == 'apilar')</l>
+<l>        pieza_resumen (X, P, Clase, ClaseTxt)</l>
+<l>        pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo)</l>
+<l>        if (Fallo == '')</l>
+<l>            Estado := 'fin'</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>    if (Fallo != '')</l>
+<l>        get_dict_tuple (P, 'reint_vista', Reint)</l>
+<l>        if (Fallo == 'enlace')</l>
+<l>            pieza_recuperar (X, P, Seguir)</l>
+<l>            if (not Seguir)</l>
+<l>                Motivo := 'enlace_perdido'</l>
+<l>                Estado := 'fin'</l>
+<l>            endif</l>
+<l>        elseif ((Fallo == 'se_movio' or Fallo == 'robot_no_listo') and Reint &lt; 3)</l>
+<l>            set_dict_tuple (P, 'reint_vista', Reint + 1)</l>
+<l>            log_msg (X, 'WARN', Id, 'vista descartada (' + Fallo + '), reintento ' + (Reint + 1) + ' de 3')</l>
+<l>            wait_seconds (Poll)</l>
+<l>        else</l>
+<l>            Motivo := Fallo</l>
+<l>            Estado := 'fin'</l>
+<l>        endif</l>
+<l>    endif</l>
+<l>    count_seconds (Ahora)</l>
+<l>    get_dict_tuple (P, 't_ini', TIni)</l>
+<l>    if (Estado != 'fin' and Ahora - TIni &gt; TPieza)</l>
+<l>        Motivo := 'tiempo_pieza'</l>
+<l>        Estado := 'fin'</l>
+<l>        log_msg (X, 'ERROR', Id, 'la pieza supera ' + TPieza$'.0f' + ' s')</l>
+<l>    endif</l>
+<l>endwhile</l>
+<l>if (Motivo != '')</l>
+<c>* Fallo del sistema: la pieza se aparta como INDETERMINADA si el robot aún la puede recibir.</c>
+<l>    Clase := 9</l>
+<l>    ClaseTxt := 'INDETERMINADA'</l>
+<l>    pieza_resumen (X, P, Clase, ClaseTxt)</l>
+<l>    tuple_find (['camara', 'se_movio', 'robot_no_listo', 'tiempo_pieza', 'rechazada'], Motivo, Idx)</l>
+<l>    if (Idx[0] &gt;= 0)</l>
+<l>        pieza_ordenar (X, P, 'APILAR', Clase, ClaseTxt, TApilar, Fallo2)</l>
+<l>    endif</l>
+<l>    kv (['texto', 'nivel', 'origen'], ['pieza indeterminada: ' + Motivo, 'ERROR', 'vision'], [-1, -1, -1], Extra)</l>
+<l>    vcp_info (X, 'evento', Extra, Id)</l>
+<l>endif</l>
+<l>pieza_cerrar (X, P, Clase, ClaseTxt, Motivo)</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_ciclo">
+<parameters>
+<parameter id="X"/>
+<parameter id="M"/>
+<parameter id="Ciclo"/>
+</parameters>
+</docu>
+</procedure>
+<procedure name="pieza_resumen">
+<interface>
+<ic>
+<par name="X" base_type="ctrl" dimension="0"/>
+<par name="P" base_type="ctrl" dimension="0"/>
+<par name="Clase" base_type="ctrl" dimension="0"/>
+<par name="ClaseTxt" base_type="ctrl" dimension="0"/>
+</ic>
+</interface>
+<body>
+<c>* Cierre visual de la pieza ya analizada: monta el disco, escribe el resumen en el log y lo muestra</c>
+<c>* en la ventana sobre el disco (o sobre la última vista si no hay disco).</c>
+<l>get_dict_tuple (P, 'id', Id)</l>
+<l>get_dict_tuple (P, 'f00', F00)</l>
+<l>get_dict_tuple (P, 'f01', F01)</l>
+<l>get_dict_tuple (P, 'serie', Serie)</l>
+<l>get_dict_tuple (P, 'coinc', Coinc)</l>
+<l>get_dict_tuple (P, 'conf', Conf)</l>
+<l>get_dict_tuple (P, 'vistas', Vistas)</l>
+<l>pieza_clase (X, P, C, CTxt, Faltan, Completa, Ok00, Ok01, SerieOk)</l>
+<l>disco_montar (Disco, X, P, RutaDisco)</l>
+<l>set_dict_tuple (P, 'disco', RutaDisco)</l>
+<l>SiNo := ['NO', 'SI']</l>
+<l>Veredictos := ['NOK', 'OK']</l>
+<l>Colores := ['red', 'green']</l>
+<l>EsOk := (Clase == 0)</l>
+<l>Lineas := ['PIEZA ' + Veredictos[EsOk] + '  (' + ClaseTxt + ')', 'sello 00: ' + SiNo[Ok00] + '  (' + F00$'.2f' + ')', 'sello 01: ' + SiNo[Ok01] + '  (' + F01$'.2f' + ')', 'serie:    ' + SiNo[SerieOk] + '  [' + Serie + '] ' + Coinc + ' de 9, conf ' + Conf$'.2f', 'vistas:   ' + Vistas, 'disco:    ' + RutaDisco]</l>
+<l>for I := 0 to |Lineas| - 1 by 1</l>
+<l>    log_msg (X, 'INFO', Id, 'RESUMEN ' + Lineas[I])</l>
+<l>endfor</l>
+<l>get_dict_tuple (X, 'ejecucion.visualizar', Visualizar)</l>
+<l>get_dict_tuple (X, 's.ventana_abierta', Abierta)</l>
+<l>count_obj (Disco, NDisco)</l>
+<l>if (Visualizar and Abierta and NDisco &gt; 0)</l>
+<l>    try</l>
+<l>        get_dict_tuple (X, 's.ventana', Ventana)</l>
+<l>        dev_set_window (Ventana)</l>
+<l>        get_image_size (Disco, Ancho, Alto)</l>
+<l>        get_window_extents (Ventana, VF, VC, VAncho, VAlto)</l>
+<l>        Mitad := Alto * VAncho / VAlto / 2.0</l>
+<l>        dev_clear_window ()</l>
+<l>        dev_set_part (0, Ancho / 2.0 - Mitad, Alto - 1, Ancho / 2.0 + Mitad)</l>
+<l>        dev_display (Disco)</l>
+<l>        dev_disp_text (Lineas, 'window', 'top', 'left', 'white', ['box_color', 'shadow'], [Colores[EsOk], 'false'])</l>
+<l>    catch (Ex)</l>
+<l>        log_msg (X, 'WARN', Id, 'no se pudo dibujar el resumen (error ' + Ex[0] + ')')</l>
+<l>    endtry</l>
+<l>endif</l>
+<l>return ()</l>
+</body>
+<docu id="pieza_resumen">
+<parameters>
+<parameter id="X"/>
+<parameter id="P"/>
+<parameter id="Clase"/>
+<parameter id="ClaseTxt"/>
+</parameters>
+</docu>
+</procedure>
+</hdevelop>

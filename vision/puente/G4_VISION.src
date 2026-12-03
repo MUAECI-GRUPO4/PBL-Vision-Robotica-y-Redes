@@ -1,0 +1,65 @@
+&ACCESS RVP
+&REL 1
+DEF G4_VISION()
+; Prueba de comunicación HALCON <-> robot (interfaz I5, docs/PROTOCOLO_VCP.md, apartado 9).
+; NO MUEVE EL ROBOT: donde pone "aquí iría" va el movimiento real.
+; Variables globales declaradas en $config.dat (ver config_dat_variables.txt).
+DECL INT nUltima
+DECL INT nCmd
+DECL REAL rGrados
+DECL BOOL bApilada
+
+; Al arrancar se ignora la última orden que hubiera: nunca ejecutar una orden vieja.
+nUltima = V_CMD_SEQ
+V_SEQ_HECHO = nUltima
+
+LOOP
+  ; Pieza nueva: el robot la coge y la presenta.
+  V_FASE = 0                       ; LIBRE
+  V_ANGULO = 0.0
+  ESPERA(10)                       ; aquí iría coger la pieza y presentarla
+  V_CICLO = V_CICLO + 1
+  V_FASE = 1                       ; EN_POSICION: HALCON ya puede fotografiar
+
+  bApilada = FALSE
+  WHILE NOT bApilada
+    ESPERA(1)
+    IF V_CMD_SEQ <> nUltima THEN   ; orden nueva = V_CMD_SEQ distinto del último visto
+      nUltima = V_CMD_SEQ
+      nCmd = V_CMD
+      rGrados = V_GRADOS
+      SWITCH nCmd
+        CASE 1                     ; ROTAR
+          V_FASE = 2               ; MOVIENDO
+          ESPERA(10)               ; aquí iría girar la pieza rGrados grados
+          ; con movimiento real: WAIT SEC 0 aquí, para no avisar antes de que termine
+          V_ANGULO = V_ANGULO + rGrados
+          V_FASE = 1               ; EN_POSICION otra vez
+          V_SEQ_HECHO = nUltima    ; el fin se escribe el último
+        CASE 2                     ; APILAR (la clase está en V_CLASE)
+          V_FASE = 3               ; APILANDO
+          ESPERA(10)               ; aquí iría llevar la pieza al montón V_CLASE
+          V_FASE = 0
+          V_ANGULO = 0.0
+          V_SEQ_HECHO = nUltima
+          bApilada = TRUE
+        DEFAULT
+          V_FASE = 9               ; ERROR: orden desconocida
+      ENDSWITCH
+    ENDIF
+  ENDWHILE
+ENDLOOP
+END
+
+DEF ESPERA(nTicks:IN)
+; Espera nTicks x 0,2 s y sube V_LATIDO en cada tick: así HALCON sabe que el programa sigue vivo.
+DECL INT nTicks
+DECL INT i
+FOR i = 1 TO nTicks
+  WAIT SEC 0.2
+  IF V_LATIDO > 30000 THEN
+    V_LATIDO = 0
+  ENDIF
+  V_LATIDO = V_LATIDO + 1
+ENDFOR
+END

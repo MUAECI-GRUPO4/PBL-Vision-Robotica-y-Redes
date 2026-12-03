@@ -1,0 +1,18 @@
+{
+  "piezas": [
+    {
+      "nombre": "A_ok",
+      "foto": "/home/godzilin/claude/pbl_vision/entrega/imagenes/07_cara_interior/interior_letras.bmp",
+      "centro": [519.9, 830.7],
+      "radio_hueco": 107.4,
+      "angulo_inicial": 120.0
+    },
+    {
+      "nombre": "B_ok",
+      "foto": "/home/godzilin/claude/pbl_vision/entrega/imagenes/07_cara_interior/interior_01.bmp",
+      "centro": [545.7, 675.3],
+      "radio_hueco": 85.5,
+      "angulo_inicial": 200.0
+    }
+  ]
+}

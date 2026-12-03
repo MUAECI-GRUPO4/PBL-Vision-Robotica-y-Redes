@@ -1,0 +1,797 @@
+* =====================================================================
+* 1_enlace (MÓDULO AUXILIAR, no es lo que se defiende): arranque, configuración, log, JSON plano,
+* enlace VCP/1 con el módulo de comunicaciones y estado/órdenes del robot.
+* Todo el estado vive en un diccionario X (handle). Claves de configuración
+* con forma 'seccion.clave'; claves de estado en tiempo de ejecución con 's.'.
+* Protocolo VCP/1: docs/PROTOCOLO_VCP.md. Un mensaje = un JSON plano en una línea terminada en LF.
+* HALCON solo hace peticiones y nunca ve variables KRL: solo fase, ciclo, seq_hecho y angulo.
+* =====================================================================
+
+procedure ahora_iso (oc: Texto)
+* Hora local ISO-8601 con milisegundos: 2026-11-17T18:48:02.192
+get_system_time (MS, S, Mi, H, D, YD, Mo, A)
+Texto := A$'04d' + '-' + Mo$'02d' + '-' + D$'02d' + 'T' + H$'02d' + ':' + Mi$'02d' + ':' + S$'02d' + '.' + MS$'03d'
+return ()
+end procedure
+
+procedure ahora_id (oc: Texto)
+* Fecha y hora compactas para identificadores: 20261117-184802
+get_system_time (MS, S, Mi, H, D, YD, Mo, A)
+Texto := A$'04d' + Mo$'02d' + D$'02d' + '-' + H$'02d' + Mi$'02d' + S$'02d'
+return ()
+end procedure
+
+procedure json_esc (ic: Valor; oc: Esc)
+* Texto seguro para ir entre comillas en JSON: lo no imprimible pasa a '?', y se escapan \ y "
+tuple_regexp_replace (Valor, ['[^ -~]', 'replace_all'], '?', Limpio)
+tuple_regexp_replace (Limpio, ['(["\\\\])', 'replace_all'], '\\$1', Esc)
+return ()
+end procedure
+
+procedure kv_t (ic: Clave, Valor; oc: Par)
+* Par JSON de texto con coma inicial: ,"clave":"valor"
+json_esc (Valor, Esc)
+Par := ',"' + Clave + '":"' + Esc + '"'
+return ()
+end procedure
+
+procedure kv_n (ic: Clave, Valor, Decimales; oc: Par)
+* Par JSON numérico con coma inicial. Decimales = 0 escribe un entero.
+if (Decimales == 0)
+    Par := ',"' + Clave + '":' + round(Valor)$'d'
+else
+    Par := ',"' + Clave + '":' + Valor$('.' + Decimales + 'f')
+endif
+return ()
+end procedure
+
+procedure kv (ic: Claves, Valores, Decimales; oc: Pares)
+* Varios pares JSON de una vez. Decimales[i] = -1: texto; 0: entero; n: número con n decimales.
+Pares := ''
+for I := 0 to |Claves| - 1 by 1
+    if (Decimales[I] < 0)
+        kv_t (Claves[I], Valores[I], Par)
+    else
+        kv_n (Claves[I], Valores[I], Decimales[I], Par)
+    endif
+    Pares := Pares + Par
+endfor
+return ()
+end procedure
+
+procedure json_t (ic: Linea, Clave; oc: Valor, Existe)
+* Lee el valor de texto de una clave de un JSON plano. Existe = 0 si la clave no está.
+Patron := '[{,]\\s*"' + Clave + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"'
+tuple_regexp_test (Linea, Patron, Existe)
+Valor := ''
+if (Existe)
+    tuple_regexp_match (Linea, Patron, Grupos)
+    Valor := Grupos[0]
+    tuple_regexp_replace (Valor, ['\\\\(.)', 'replace_all'], '$1', Valor)
+endif
+return ()
+end procedure
+
+procedure json_n (ic: Linea, Clave; oc: Valor, Existe)
+* Lee el valor numérico de una clave de un JSON plano. Existe = 0 si no está o no es número.
+Patron := '[{,]\\s*"' + Clave + '"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)\\s*[,}]'
+tuple_regexp_test (Linea, Patron, Existe)
+Valor := 0
+if (Existe)
+    tuple_regexp_match (Linea, Patron, Grupos)
+    Valor := number(Grupos[0])
+endif
+return ()
+end procedure
+
+procedure carpeta_proyecto (oc: Carpeta)
+* Carpeta del proyecto: VISION_DIR; si no, la actual (o su padre) si contiene config/vision.json, que es
+* lo que ocurre al abrir el programa desde hdevelop/ en cualquier ordenador; y como último recurso la
+* ruta de este portátil.
+tuple_environment (['VISION_DIR'], Entorno)
+Carpeta := '/home/godzilin/claude/pbl_vision_final'
+if (Entorno[0] != '')
+    Carpeta := Entorno[0]
+else
+    get_current_dir (Actual)
+    file_exists (Actual + '/config/vision.json', EnActual)
+    file_exists (Actual + '/../config/vision.json', EnPadre)
+    if (EnActual)
+        Carpeta := Actual
+    elseif (EnPadre)
+        Carpeta := Actual + '/..'
+    endif
+endif
+return ()
+end procedure
+
+procedure consola (ic: Texto)
+* Una línea en la salida estándar.
+try
+    open_file ('standard', 'output', FC)
+    fwrite_string (FC, Texto)
+    fnew_line (FC)
+    close_file (FC)
+catch (Ex)
+endtry
+return ()
+end procedure
+
+procedure log_msg (ic: X, Nivel, Pieza, Texto)
+* Registro con hora, nivel e identificador de pieza (R3). Nunca lanza excepción:
+* si falla el disco el registro se pierde, pero la inspección sigue.
+try
+    Niveles := ['DEBUG', 'INFO', 'WARN', 'ERROR']
+    Rellenos := ['DEBUG', 'INFO ', 'WARN ', 'ERROR']
+    tuple_find (Niveles, Nivel, N)
+    if (N < 0)
+        N := 1
+    endif
+    get_dict_tuple (X, 'log.nivel', NivelMin)
+    tuple_find (Niveles, NivelMin, NMin)
+    if (N >= NMin)
+        ahora_iso (Ts)
+        Etiqueta := '-'
+        if (Pieza != '')
+            Etiqueta := Pieza
+        endif
+        Linea := Ts + ' ' + Rellenos[N] + ' [' + Etiqueta + '] ' + Texto
+        get_dict_tuple (X, 's.log_fichero', Ruta)
+        file_exists (Ruta, Existe)
+        if (Existe)
+            open_file (Ruta, 'append', F)
+        else
+            open_file (Ruta, 'output', F)
+        endif
+        fwrite_string (F, Linea)
+        fnew_line (F)
+        close_file (F)
+        get_dict_tuple (X, 'log.consola', Eco)
+        if (Eco)
+            consola (Linea)
+        endif
+    endif
+catch (Ex)
+endtry
+return ()
+end procedure
+
+procedure cfg_aplanar (ic: Dic, X, Prefijo)
+* Copia un diccionario JSON anidado en X con claves 'seccion.clave'.
+get_dict_param (Dic, 'keys', [], Claves)
+for I := 0 to |Claves| - 1 by 1
+    get_dict_tuple (Dic, Claves[I], Valor)
+    tuple_type (Valor, Tipo)
+    if (|Valor| == 1 and Tipo[0] == 16)
+        cfg_aplanar (Valor, X, Prefijo + Claves[I] + '.')
+    else
+        set_dict_tuple (X, Prefijo + Claves[I], Valor)
+    endif
+endfor
+return ()
+end procedure
+
+procedure cfg_validar (ic: X; oc: Error)
+* Comprueba que están todas las claves, con su tipo y rango. Sin valores por omisión en el código (R5).
+* Formato: 'clave tipo [min max]'; tipo s = texto, n = número.
+Spec := ['red.rol s', 'red.host s', 'red.puerto n 1 65535', 'red.t_conexion_s n 0.1 600', 'red.t_resp_s n 0.05 60', 'red.reintentos n 0 20', 'red.backoff_min_s n 0.05 60', 'red.backoff_max_s n 0.05 600', 'red.reconexion_max_s n 0 86400', 'red.hb_periodo_s n 0.1 600', 'red.max_linea n 256 1000000']
+Spec := [Spec, 'tiempos.poll_s n 0.02 10', 'tiempos.edad_max_ms n 10 600000', 'tiempos.t_giro_max_s n 0.5 600', 'tiempos.t_apilar_max_s n 0.5 600', 'tiempos.t_pieza_max_s n 5 86400', 'tiempos.t_ocupado_s n 0.5 120', 'tiempos.tol_angulo_deg n 0 90']
+Spec := [Spec, 'vision.paso_grados n 5 180', 'vision.score_sello_min n 0.05 1', 'vision.dist_sellos_min_px n 1 5000', 'vision.escala_min n 0.1 1', 'vision.escala_max n 1 10', 'vision.serie_esperada s', 'vision.serie_coinc_min n 1 20', 'vision.conf_min n 0 1', 'vision.plantillas_00 s', 'vision.plantillas_01 s', 'vision.plantillas_00_digitos s', 'vision.plantillas_01_digitos s', 'vision.peso_digitos n 0.1 1']
+Spec := [Spec, 'camara.modo s', 'camara.fichero s', 'camara.dispositivo s', 'camara.t_captura_s n 0.1 60', 'camara.reintentos n 1 20', 'camara.descartar_frames n 0 20', 'manual.entrada s', 'manual.guion s', 'manual.carpeta_capturas s', 'manual.imagenes s']
+Spec := [Spec, 'disco.eje_fila n -100000 100000', 'disco.eje_col n -100000 100000', 'disco.sentido n -1 1', 'imagenes.carpeta s', 'imagenes.ancho_px n 64 4096', 'imagenes.calidad n 1 100', 'imagenes.max n 1 100000']
+Spec := [Spec, 'log.carpeta s', 'log.nivel s', 'log.consola n 0 1', 'ejecucion.max_piezas n 0 1000000', 'ejecucion.visualizar n 0 1', 'ejecucion.pausa_vista_s n 0 60']
+Error := ''
+for I := 0 to |Spec| - 1 by 1
+    tuple_split (Spec[I], ' ', P)
+    Falta := 0
+    try
+        get_dict_tuple (X, P[0], V)
+    catch (Ex)
+        Falta := 1
+    endtry
+    if (Falta)
+        Error := Error + 'falta ' + P[0] + '; '
+    else
+        tuple_type (V, T)
+        if (P[1] == 's')
+            if (|V| != 1 or T[0] != 4)
+                Error := Error + P[0] + ' debe ser texto; '
+            endif
+        elseif (|V| != 1 or (T[0] != 1 and T[0] != 2))
+            Error := Error + P[0] + ' debe ser número; '
+        elseif (V < number(P[2]) or V > number(P[3]))
+            Error := Error + P[0] + ' fuera de rango [' + P[2] + ', ' + P[3] + ']; '
+        endif
+    endif
+endfor
+if (Error == '')
+    get_dict_tuple (X, 'red.rol', Rol)
+    if (Rol != 'cliente' and Rol != 'servidor')
+        Error := Error + 'red.rol debe ser cliente o servidor; '
+    endif
+    get_dict_tuple (X, 'manual.entrada', Entrada)
+    if (Entrada != 'ventana' and Entrada != 'guion')
+        Error := Error + 'manual.entrada debe ser ventana o guion; '
+    endif
+    get_dict_tuple (X, 'camara.modo', Modo)
+    if (Modo != 'archivo' and Modo != 'gige')
+        Error := Error + 'camara.modo debe ser archivo o gige; '
+    endif
+    get_dict_tuple (X, 'log.nivel', Nivel)
+    tuple_find (['DEBUG', 'INFO', 'WARN', 'ERROR'], Nivel, N)
+    if (N < 0)
+        Error := Error + 'log.nivel debe ser DEBUG, INFO, WARN o ERROR; '
+    endif
+    get_dict_tuple (X, 'vision.escala_min', EMin)
+    get_dict_tuple (X, 'vision.escala_max', EMax)
+    if (EMin >= EMax)
+        Error := Error + 'vision.escala_min debe ser menor que vision.escala_max; '
+    endif
+    get_dict_tuple (X, 'red.backoff_min_s', BMin)
+    get_dict_tuple (X, 'red.backoff_max_s', BMax)
+    if (BMin > BMax)
+        Error := Error + 'red.backoff_min_s no puede superar red.backoff_max_s; '
+    endif
+endif
+return ()
+end procedure
+
+procedure cfg_rutas (ic: X, Base)
+* Las rutas relativas de la configuración cuelgan de la carpeta del proyecto.
+* Las claves de lista (plantillas) llevan varias rutas separadas por comas.
+Claves := ['camara.fichero', 'imagenes.carpeta', 'log.carpeta', 'manual.carpeta_capturas', 'vision.plantillas_00', 'vision.plantillas_01', 'vision.plantillas_00_digitos', 'vision.plantillas_01_digitos']
+for I := 0 to |Claves| - 1 by 1
+    get_dict_tuple (X, Claves[I], Valor)
+    tuple_split (Valor, ',', Rutas)
+    for J := 0 to |Rutas| - 1 by 1
+        tuple_regexp_test (Rutas[J], '^/|^[A-Za-z]:[\\\\/]', EsAbsoluta)
+        if (not EsAbsoluta)
+            Rutas[J] := Base + '/' + Rutas[J]
+        endif
+    endfor
+    tuple_join (Rutas, ',', Nuevo)
+    set_dict_tuple (X, Claves[I], Nuevo)
+endfor
+return ()
+end procedure
+
+procedure cfg_cargar (ic: Ruta, Base; oc: X, Error)
+* Lee el JSON, lo aplana en X, valida y resuelve rutas. Error vacío = todo bien.
+create_dict (X)
+Error := ''
+try
+    read_dict (Ruta, [], [], Dic)
+catch (Ex)
+    Error := 'no se puede leer la configuración ' + Ruta + ' (error ' + Ex[0] + ')'
+endtry
+if (Error == '')
+    cfg_aplanar (Dic, X, '')
+    cfg_validar (X, Error)
+endif
+if (Error == '')
+    cfg_rutas (X, Base)
+endif
+return ()
+end procedure
+
+* ---------------------------------------------------------------------
+* Enlace VCP/1. Estado en X: s.sock, s.acept, s.acept_abierto, s.buf (bytes sin cortar),
+* s.seq (último seq enviado), s.conectado, s.t_tx, s.n_descartes, s.n_conexiones.
+* ---------------------------------------------------------------------
+
+procedure vcp_linea (ic: Tipo, Seq, Re, Pieza, Extra; oc: Linea)
+* Monta el mensaje. Extra son pares JSON ya construidos con coma inicial (kv_t, kv_n).
+ahora_iso (Ts)
+Linea := '{"t":"' + Tipo + '","seq":' + Seq$'d' + ',"ts":"' + Ts + '"'
+if (Re >= 0)
+    Linea := Linea + ',"re":' + Re$'d'
+endif
+if (Pieza != '')
+    kv_t ('pieza', Pieza, Par)
+    Linea := Linea + Par
+endif
+Linea := Linea + Extra + '}'
+return ()
+end procedure
+
+procedure vcp_abrir (ic: X; oc: Ok)
+* Abre el socket según el rol TCP: cliente conecta, servidor espera a que el módulo conecte.
+Ok := 0
+get_dict_tuple (X, 'red.rol', Rol)
+get_dict_tuple (X, 'red.host', Host)
+get_dict_tuple (X, 'red.puerto', Puerto)
+get_dict_tuple (X, 'red.t_conexion_s', TCon)
+get_dict_tuple (X, 'red.t_resp_s', TResp)
+Abierto := 0
+try
+    if (Rol == 'cliente')
+        open_socket_connect (Host, Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Sock)
+    else
+        get_dict_tuple (X, 's.acept_abierto', EscuchaAbierta)
+        if (not EscuchaAbierta)
+            open_socket_accept (Puerto, ['protocol', 'timeout'], ['TCP4', TCon], Acept)
+            set_dict_tuple (X, 's.acept', Acept)
+            set_dict_tuple (X, 's.acept_abierto', 1)
+        endif
+        get_dict_tuple (X, 's.acept', Acept)
+        socket_accept_connect (Acept, 'true', Sock)
+    endif
+    Abierto := 1
+    set_socket_param (Sock, 'timeout', TResp)
+    set_socket_param (Sock, 'TCP_NODELAY', 'on')
+    set_dict_tuple (X, 's.sock', Sock)
+    set_dict_tuple (X, 's.buf', '')
+    set_dict_tuple (X, 's.conectado', 1)
+    Ok := 1
+catch (Ex)
+    dev_get_exception_data (Ex, 'error_message', Mensaje)
+    log_msg (X, 'WARN', '', 'no se pudo abrir el enlace con ' + Host + ':' + Puerto + ' como ' + Rol + ' (error ' + Ex[0] + ': ' + Mensaje + ')')
+    if (Abierto)
+        try
+            close_socket (Sock)
+        catch (Ex2)
+        endtry
+    endif
+endtry
+return ()
+end procedure
+
+procedure vcp_cerrar (ic: X)
+* Cierra la conexión (no el socket de escucha del rol servidor) y la marca caída.
+get_dict_tuple (X, 's.conectado', Con)
+if (Con)
+    get_dict_tuple (X, 's.sock', Sock)
+    try
+        close_socket (Sock)
+    catch (Ex)
+    endtry
+endif
+set_dict_tuple (X, 's.conectado', 0)
+set_dict_tuple (X, 's.buf', '')
+return ()
+end procedure
+
+procedure vcp_apagar (ic: X)
+* Cierre definitivo al terminar el programa.
+vcp_cerrar (X)
+get_dict_tuple (X, 's.acept_abierto', Abierto)
+if (Abierto)
+    get_dict_tuple (X, 's.acept', Acept)
+    try
+        close_socket (Acept)
+    catch (Ex)
+    endtry
+    set_dict_tuple (X, 's.acept_abierto', 0)
+endif
+return ()
+end procedure
+
+procedure vcp_tx (ic: X, Linea; oc: Ok)
+* Envía una línea (más el LF). Un error de socket deja el enlace caído.
+Ok := 0
+get_dict_tuple (X, 's.conectado', Con)
+if (Con)
+    get_dict_tuple (X, 's.sock', Sock)
+    try
+        send_data (Sock, 'z', Linea + '\n', [])
+        count_seconds (T)
+        set_dict_tuple (X, 's.t_tx', T)
+        Ok := 1
+    catch (Ex)
+        log_msg (X, 'WARN', '', 'error al enviar (error ' + Ex[0] + '): enlace caído')
+        set_dict_tuple (X, 's.conectado', 0)
+    endtry
+endif
+return ()
+end procedure
+
+procedure vcp_rx_linea (ic: X, EsperaS; oc: Linea, Estado)
+* Siguiente línea completa (sin LF), esperando como mucho EsperaS segundos.
+* receive_data devuelve lo que haya: un mensaje partido llega en varias lecturas y varios
+* mensajes pueden llegar juntos. Por eso se acumula en s.buf y se corta por LF (P1).
+* Estado: 'ok' | 'timeout' | 'cerrado'
+get_dict_tuple (X, 's.sock', Sock)
+get_dict_tuple (X, 'red.max_linea', Max)
+count_seconds (T0)
+Linea := ''
+Estado := 'timeout'
+Fin := 0
+while (not Fin)
+    get_dict_tuple (X, 's.buf', Buf)
+    tuple_strstr (Buf, '\n', Pos)
+    if (Pos >= 0)
+        Linea := ''
+        if (Pos > 0)
+            tuple_substr (Buf, 0, Pos - 1, Linea)
+        endif
+        Resto := ''
+        if (Pos + 1 < strlen(Buf))
+            tuple_substr (Buf, Pos + 1, strlen(Buf) - 1, Resto)
+        endif
+        set_dict_tuple (X, 's.buf', Resto)
+        tuple_regexp_replace (Linea, '\\r$', '', Linea)
+        if (strlen(Linea) > Max)
+            vcp_descarte (X, 'línea de ' + strlen(Linea) + ' bytes (máximo ' + Max + ')')
+        elseif (strlen(Linea) > 0)
+            Estado := 'ok'
+            Fin := 1
+        endif
+    else
+        if (strlen(Buf) > Max)
+            vcp_descarte (X, strlen(Buf) + ' bytes sin fin de línea')
+            set_dict_tuple (X, 's.buf', '')
+            Buf := ''
+        endif
+        count_seconds (T1)
+        Rest := EsperaS - (T1 - T0)
+        if (Rest <= 0)
+            Fin := 1
+        else
+            Cerrado := 0
+            try
+                set_socket_param (Sock, 'timeout', max([Rest, 0.01]))
+                receive_data (Sock, 'z8192', Dato, De)
+                set_dict_tuple (X, 's.buf', Buf + Dato)
+            catch (Ex)
+                if (Ex[0] != 5619)
+                    Cerrado := 1
+                    log_msg (X, 'WARN', '', 'enlace cerrado al leer (error ' + Ex[0] + ')')
+                endif
+                Fin := 1
+            endtry
+            if (Cerrado)
+                set_dict_tuple (X, 's.conectado', 0)
+                Estado := 'cerrado'
+            endif
+        endif
+    endif
+endwhile
+return ()
+end procedure
+
+procedure vcp_descarte (ic: X, Motivo)
+* Cuenta y registra un mensaje descartado (basura, demasiado largo o respuesta tardía).
+get_dict_tuple (X, 's.n_descartes', N)
+set_dict_tuple (X, 's.n_descartes', N + 1)
+log_msg (X, 'DEBUG', '', 'descartado: ' + Motivo)
+return ()
+end procedure
+
+procedure vcp_medir (ic: X, Ms)
+* Acumula la latencia petición/respuesta de HALCON al módulo (R4).
+get_dict_tuple (X, 's.rtt_n', N)
+get_dict_tuple (X, 's.rtt_suma', Suma)
+get_dict_tuple (X, 's.rtt_max', Max)
+set_dict_tuple (X, 's.rtt_n', N + 1)
+set_dict_tuple (X, 's.rtt_suma', Suma + Ms)
+set_dict_tuple (X, 's.rtt_max', max([Max, Ms]))
+return ()
+end procedure
+
+procedure vcp_peticion (ic: X, Tipo, Extra, Pieza, SeqFijo; oc: Resp, Seq, Estado)
+* Envía una petición y espera la respuesta con re == seq. Si no llega en red.t_resp_s la
+* retransmite con el MISMO seq (el módulo es idempotente) hasta red.reintentos veces.
+* SeqFijo >= 0 reenvía una orden con su seq original; -1 asigna uno nuevo.
+* Estado: 'ok' | 'enlace' (caído; el enlace queda cerrado). Las respuestas con otro re se descartan.
+get_dict_tuple (X, 'red.t_resp_s', TResp)
+get_dict_tuple (X, 'red.reintentos', Reint)
+if (SeqFijo >= 0)
+    Seq := SeqFijo
+else
+    get_dict_tuple (X, 's.seq', Seq)
+    Seq := Seq + 1
+    set_dict_tuple (X, 's.seq', Seq)
+endif
+vcp_linea (Tipo, Seq, -1, Pieza, Extra, Linea)
+Resp := ''
+Estado := 'enlace'
+Intento := 0
+Fin := 0
+while (not Fin and Intento <= Reint)
+    vcp_tx (X, Linea, Ok)
+    if (not Ok)
+        Fin := 1
+    else
+        count_seconds (T0)
+        Rest := TResp
+        while (not Fin and Rest > 0)
+            vcp_rx_linea (X, Rest, L, Est)
+            if (Est == 'cerrado')
+                Fin := 1
+            elseif (Est == 'ok')
+                json_n (L, 're', Re, ExRe)
+                if (ExRe and Re == Seq)
+                    Resp := L
+                    Estado := 'ok'
+                    Fin := 1
+                    count_seconds (TFin)
+                    vcp_medir (X, (TFin - T0) * 1000)
+                else
+                    vcp_descarte (X, L)
+                endif
+            endif
+            count_seconds (T1)
+            Rest := TResp - (T1 - T0)
+        endwhile
+        if (not Fin and Intento < Reint)
+            log_msg (X, 'WARN', Pieza, 'sin respuesta a ' + Tipo + ' seq ' + Seq + ': retransmito (' + (Intento + 1) + '/' + Reint + ')')
+        endif
+        Intento := Intento + 1
+    endif
+endwhile
+if (Estado != 'ok')
+    log_msg (X, 'ERROR', Pieza, 'enlace caído tras ' + Tipo + ' seq ' + Seq)
+    vcp_cerrar (X)
+endif
+return ()
+end procedure
+
+procedure vcp_hello (ic: X; oc: Ok, Motivo)
+* Mensaje inicial: versión del protocolo y rol. El módulo puede rechazarlo (P6).
+get_dict_tuple (X, 's.sesion', Sesion)
+kv (['v', 'rol', 'prog', 'sesion'], [1, 'vision', 'pbl_final_vision/1.0', Sesion], [0, -1, -1, -1], Extra)
+vcp_peticion (X, 'hello', Extra, '', -1, Resp, Seq, Estado)
+Ok := 0
+Motivo := 'sin respuesta'
+if (Estado == 'ok')
+    json_t (Resp, 't', Tipo, ExT)
+    tuple_regexp_test (Resp, '"ok"\\s*:\\s*true', Acepta)
+    if (Tipo == 'hello_ok' and Acepta)
+        Ok := 1
+        Motivo := ''
+    else
+        json_t (Resp, 'motivo', Motivo, ExM)
+        if (not ExM)
+            Motivo := 'respuesta inesperada'
+        endif
+    endif
+endif
+return ()
+end procedure
+
+procedure vcp_conectar (ic: X; oc: Ok)
+* Abre el enlace y hace hello, con retroceso exponencial entre intentos (R1).
+* Ok = 0 solo si se supera red.reconexion_max_s (0 = insistir siempre).
+get_dict_tuple (X, 'red.backoff_min_s', BMin)
+get_dict_tuple (X, 'red.backoff_max_s', BMax)
+get_dict_tuple (X, 'red.reconexion_max_s', TMax)
+* Reconectar = cerrar lo que quede abierto y abrir de nuevo (sin conexiones huérfanas).
+vcp_cerrar (X)
+Espera := BMin
+count_seconds (Ini)
+Ok := 0
+Fin := 0
+while (not Fin)
+    vcp_abrir (X, Abierto)
+    if (Abierto)
+        vcp_hello (X, HOk, Motivo)
+        if (HOk)
+            get_dict_tuple (X, 's.n_conexiones', N)
+            set_dict_tuple (X, 's.n_conexiones', N + 1)
+            log_msg (X, 'INFO', '', 'enlace establecido (conexión ' + (N + 1) + ')')
+            Ok := 1
+            Fin := 1
+        else
+            log_msg (X, 'ERROR', '', 'hello rechazado: ' + Motivo)
+            vcp_cerrar (X)
+        endif
+    endif
+    if (not Fin)
+        count_seconds (Ahora)
+        if (TMax > 0 and Ahora - Ini >= TMax)
+            log_msg (X, 'ERROR', '', 'sin enlace tras ' + (Ahora - Ini)$'.0f' + ' s: me rindo')
+            Fin := 1
+        else
+            wait_seconds (Espera)
+            Espera := min([Espera * 2, BMax])
+        endif
+    endif
+endwhile
+return ()
+end procedure
+
+procedure vcp_latido (ic: X, OcupadoS; oc: Ok)
+* Latido (P5). OcupadoS > 0 avisa de que HALCON va a callar ese tiempo (paso largo de OCR).
+* Con OcupadoS = 0 solo se envía si hace más de red.hb_periodo_s que no sale nada.
+get_dict_tuple (X, 'red.hb_periodo_s', Periodo)
+get_dict_tuple (X, 's.t_tx', TTx)
+count_seconds (Ahora)
+Ok := 1
+if (OcupadoS > 0 or Ahora - TTx >= Periodo)
+    Extra := ''
+    if (OcupadoS > 0)
+        kv_n ('ocupado_s', OcupadoS, 1, Extra)
+    endif
+    vcp_peticion (X, 'hb', Extra, '', -1, Resp, Seq, Estado)
+    Ok := (Estado == 'ok')
+endif
+return ()
+end procedure
+
+procedure vcp_info (ic: X, Tipo, Extra, Pieza)
+* Mensaje informativo (pieza_ini, imagen, pieza_fin, evento). No condiciona al robot: si falla,
+* el enlace se da por caído y lo recuperará el bucle principal.
+vcp_peticion (X, Tipo, Extra, Pieza, -1, Resp, Seq, Estado)
+return ()
+end procedure
+
+* ---------------------------------------------------------------------
+* Robot a través del módulo (mensajes cmd / get_estado)
+* ---------------------------------------------------------------------
+
+procedure robot_estado (ic: X; oc: Fase, Ciclo, SeqHecho, Angulo, Estado)
+* Pregunta el estado del robot. Estado: 'ok' | 'enlace'.
+* Un dato más viejo que tiempos.edad_max_ms, incompleto o con una fase desconocida se presenta
+* como DESCONOCIDO: un dato viejo nunca parece actual.
+vcp_peticion (X, 'get_estado', '', '', -1, Resp, Seq, Estado)
+Fase := 'DESCONOCIDO'
+Ciclo := -1
+SeqHecho := -1
+Angulo := 0
+if (Estado == 'ok')
+    json_t (Resp, 't', Tipo, E0)
+    json_t (Resp, 'fase', F, E1)
+    json_n (Resp, 'ciclo', C, E2)
+    json_n (Resp, 'seq_hecho', S, E3)
+    json_n (Resp, 'angulo', A, E4)
+    json_n (Resp, 'edad_ms', Edad, E5)
+    get_dict_tuple (X, 'tiempos.edad_max_ms', EdadMax)
+    tuple_find (['LIBRE', 'EN_POSICION', 'MOVIENDO', 'APILANDO', 'ERROR', 'DESCONOCIDO'], F, Idx)
+    if (E0 and Tipo == 'estado' and E1 and E2 and E3 and E4 and E5 and Idx[0] >= 0)
+        Ciclo := C
+        SeqHecho := S
+        Angulo := A
+        if (Edad <= EdadMax)
+            Fase := F
+        else
+            log_msg (X, 'WARN', '', 'dato del robot con ' + Edad$'.0f' + ' ms de antigüedad: lo trato como desconocido')
+        endif
+    else
+        log_msg (X, 'WARN', '', 'estado del robot ilegible: ' + Resp)
+    endif
+endif
+return ()
+end procedure
+
+procedure robot_orden (ic: X, Cmd, Pieza, Grados, Clase, ClaseTxt, SeqFijo; oc: Seq, Resultado)
+* Envía una orden (ROTAR o APILAR) y espera su ack. SeqFijo >= 0 reenvía una orden ya enviada.
+* Resultado: 'ack' | 'nak:<motivo>' | 'enlace' | 'ilegible'
+kv_t ('cmd', Cmd, P1)
+if (Cmd == 'ROTAR')
+    kv_n ('grados', Grados, 1, P2)
+    Extra := P1 + P2
+else
+    kv_n ('clase', Clase, 0, P2)
+    kv_t ('clase_txt', ClaseTxt, P3)
+    Extra := P1 + P2 + P3
+endif
+vcp_peticion (X, 'cmd', Extra, Pieza, SeqFijo, Resp, Seq, Estado)
+if (Estado != 'ok')
+    Resultado := 'enlace'
+else
+    json_t (Resp, 't', Tipo, E0)
+    if (Tipo == 'ack')
+        Resultado := 'ack'
+    elseif (Tipo == 'nak')
+        json_t (Resp, 'motivo', Motivo, E1)
+        Resultado := 'nak:' + Motivo
+    else
+        Resultado := 'ilegible'
+    endif
+endif
+return ()
+end procedure
+
+procedure robot_esperar_fin (ic: X, Seq, Cmd, TMax; oc: Resultado, Angulo)
+* Sondea el robot hasta que termine la orden Seq (el sondeo hace de latido).
+* ROTAR terminada: fase EN_POSICION y seq_hecho == Seq. APILAR terminada: seq_hecho == Seq.
+* Resultado: 'hecho' | 'timeout' | 'enlace' | 'error_robot'
+get_dict_tuple (X, 'tiempos.poll_s', Poll)
+count_seconds (T0)
+Resultado := 'timeout'
+Angulo := 0
+Fin := 0
+while (not Fin)
+    robot_estado (X, Fase, Ciclo, SeqHecho, A, Estado)
+    Angulo := A
+    if (Estado != 'ok')
+        Resultado := 'enlace'
+        Fin := 1
+    elseif (Fase == 'ERROR')
+        Resultado := 'error_robot'
+        Fin := 1
+    elseif (SeqHecho == Seq and (Cmd == 'APILAR' or Fase == 'EN_POSICION'))
+        Resultado := 'hecho'
+        Fin := 1
+    else
+        count_seconds (T1)
+        if (T1 - T0 >= TMax)
+            Fin := 1
+        else
+            wait_seconds (Poll)
+        endif
+    endif
+endwhile
+return ()
+end procedure
+
+procedure robot_esperar_pieza (ic: X; oc: Resultado, Ciclo)
+* Espera una pieza nueva: fase EN_POSICION con un ciclo distinto del último procesado.
+* No hace nada más que sondear. Resultado: 'pieza' | 'enlace'.
+get_dict_tuple (X, 'tiempos.poll_s', Poll)
+count_seconds (TAviso)
+Resultado := 'enlace'
+Ciclo := -1
+Fin := 0
+while (not Fin)
+    get_dict_tuple (X, 's.ciclo_visto', Visto)
+    robot_estado (X, Fase, C, SeqHecho, Angulo, Estado)
+    if (Estado != 'ok')
+        Resultado := 'enlace'
+        Fin := 1
+    elseif (Fase == 'EN_POSICION' and C != Visto)
+        Resultado := 'pieza'
+        Ciclo := C
+        Fin := 1
+    else
+        count_seconds (T1)
+        if (T1 - TAviso >= 30)
+            log_msg (X, 'INFO', '', 'esperando pieza (robot: ' + Fase + ')')
+            TAviso := T1
+        endif
+        wait_seconds (Poll)
+    endif
+endwhile
+return ()
+end procedure
+
+procedure arrancar (ic: Prefijo; oc: X, M, Carpeta, Ok)
+* Arranque común de los dos programas: carpeta del proyecto, configuración (VISION_CONFIG o
+* config/vision.json), estado inicial, fichero de log (<Prefijo>_AAAAMMDD.log) y modelos. Ok = 0 si algo falla.
+Ok := 0
+M := []
+carpeta_proyecto (Carpeta)
+tuple_environment (['VISION_CONFIG'], Entorno)
+Ruta := Carpeta + '/config/vision.json'
+if (Entorno[0] != '')
+    Ruta := Entorno[0]
+endif
+cfg_cargar (Ruta, Carpeta, X, Error)
+if (Error != '')
+    consola ('CONFIGURACION NO VALIDA: ' + Error)
+    return ()
+endif
+ahora_id (Fecha)
+get_dict_tuple (X, 'log.carpeta', CarpetaLog)
+file_exists (CarpetaLog, Existe)
+if (not Existe)
+    make_dir (CarpetaLog)
+endif
+set_dict_tuple (X, 's.log_fichero', CarpetaLog + '/' + Prefijo + '_' + Fecha{0:7} + '.log')
+set_dict_tuple (X, 's.sesion', Fecha)
+set_dict_tuple (X, 's.buf', '')
+Ceros := ['s.acept_abierto', 's.conectado', 's.seq', 's.n_descartes', 's.n_conexiones', 's.rtt_n', 's.n_ids', 's.n_piezas', 's.ms_total', 's.ventana_abierta', 's.guion_i', 's.imagen_i']
+for I := 0 to |Ceros| - 1 by 1
+    set_dict_tuple (X, Ceros[I], 0)
+endfor
+Reales := ['s.t_tx', 's.rtt_suma', 's.rtt_max']
+for I := 0 to |Reales| - 1 by 1
+    set_dict_tuple (X, Reales[I], 0.0)
+endfor
+Menos := ['s.sock', 's.acept', 's.ciclo_visto']
+for I := 0 to |Menos| - 1 by 1
+    set_dict_tuple (X, Menos[I], -1)
+endfor
+for Clase := 0 to 9 by 1
+    set_dict_tuple (X, 's.n_clase_' + Clase, 0)
+endfor
+log_msg (X, 'INFO', '', 'arranque: configuración ' + Ruta)
+try
+    modelos_cargar (X, M)
+    Ok := 1
+catch (Ex)
+    dev_get_exception_data (Ex, 'error_message', Mensaje)
+    log_msg (X, 'ERROR', '', 'no se pudieron cargar los modelos (error ' + Ex[0] + '): ' + Mensaje)
+endtry
+return ()
+end procedure

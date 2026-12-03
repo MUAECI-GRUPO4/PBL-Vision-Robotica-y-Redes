@@ -1,0 +1,65 @@
+* =====================================================================
+* DEMO DEL DISCO: sin robot ni cámara. Lee las 24 vistas grabadas de una pieza real (demo_vistas/vista_NN.jpg,
+* 15 grados entre una y otra, tomadas el 26/11 con el robot) y reconstruye la cara entera con disco_montar.
+* Mismo procedimiento y misma calibración (disco.* de config/vision.json) que el programa completo.
+* Clic en la ventana: salir.
+* =====================================================================
+
+procedure main()
+dev_update_off ()
+carpeta_proyecto (Carpeta)
+tuple_environment (['VISION_CONFIG'], Entorno)
+Ruta := Carpeta + '/config/vision.json'
+if (Entorno[0] != '')
+    Ruta := Entorno[0]
+endif
+cfg_cargar (Ruta, Carpeta, X, Error)
+if (Error != '')
+    consola ('CONFIGURACION NO VALIDA: ' + Error)
+    return ()
+endif
+get_dict_tuple (X, 'log.carpeta', CarpetaLog)
+file_exists (CarpetaLog, Existe)
+if (not Existe)
+    make_dir (CarpetaLog)
+endif
+set_dict_tuple (X, 's.log_fichero', CarpetaLog + '/demo_disco.log')
+get_dict_tuple (X, 'vision.paso_grados', Paso)
+get_dict_tuple (X, 'ejecucion.visualizar', Visualizar)
+create_dict (P)
+set_dict_tuple (P, 'id', 'demo')
+N := round(360.0 / Paso)
+for K := 0 to N - 1 by 1
+    read_image (Imagen, Carpeta + '/demo_vistas/vista_' + K$'02d' + '.jpg')
+    rgb1_to_gray (Imagen, Imagen)
+    set_dict_object (Imagen, P, 'vista_' + K)
+    set_dict_tuple (P, 'ang_' + K, K * Paso)
+endfor
+get_image_size (Imagen, Ancho, Alto)
+set_dict_tuple (P, 'factor', Ancho / 1280.0)
+set_dict_tuple (P, 'vistas', N)
+disco_montar (Disco, X, P, RutaDisco)
+if (RutaDisco == '')
+    consola ('no se pudo montar el disco: mira logs/demo_disco.log')
+    return ()
+endif
+consola ('disco montado con ' + N + ' vistas: ' + RutaDisco)
+if (Visualizar)
+    get_image_size (Disco, DAncho, DAlto)
+    dev_open_window (0, 0, 900, 900, 'black', Ventana)
+    set_display_font (Ventana, 14, 'mono', 'true', 'false')
+    dev_set_part (0, 0, DAlto - 1, DAncho - 1)
+    dev_display (Disco)
+    dev_disp_text (['Disco reconstruido con ' + N + ' vistas de ' + Paso$'.0f' + ' grados', 'Clic para salir'], 'window', 'top', 'left', 'white', 'box', 'true')
+    Fin := 0
+    while (not Fin)
+        try
+            get_mbutton (Ventana, Fila, Columna, Boton)
+            Fin := 1
+        catch (Ex)
+            Fin := 1
+        endtry
+    endwhile
+endif
+return ()
+end procedure

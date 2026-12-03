@@ -1,0 +1,5 @@
+{
+  "red": {"rol": 5, "host": "127.0.0.1", "t_conexion_s": 2.0, "t_resp_s": 1.0, "reintentos": 2,
+          "backoff_min_s": 0.5, "backoff_max_s": 5.0, "reconexion_max_s": 0, "hb_periodo_s": 2.0, "max_linea": 8192},
+  "vision": {"score_sello_min": 7}
+}

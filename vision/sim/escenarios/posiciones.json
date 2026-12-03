@@ -1,0 +1,58 @@
+{
+ "A": {
+  "foto": "/home/godzilin/claude/pbl_vision/entrega/imagenes/07_cara_interior/interior_letras.bmp",
+  "centro": [
+   519.9,
+   830.7
+  ],
+  "radio_hueco": 107.4,
+  "items": {
+   "00": {
+    "fila": 802.4,
+    "col": 801.2,
+    "radio": 83.0
+   },
+   "01": {
+    "fila": 704.2,
+    "col": 615.2,
+    "radio": 83.0
+   },
+   "serie": {
+    "fila": 675.6,
+    "col": 885.3,
+    "radio": 68.0,
+    "angulo_texto_deg": -160,
+    "ancho_px": 120,
+    "alto_px": 14
+   }
+  }
+ },
+ "B": {
+  "foto": "/home/godzilin/claude/pbl_vision/entrega/imagenes/07_cara_interior/interior_01.bmp",
+  "centro": [
+   545.7,
+   675.3
+  ],
+  "radio_hueco": 85.5,
+  "items": {
+   "00": {
+    "fila": 346.3,
+    "col": 757.4,
+    "radio": 66.1
+   },
+   "01": {
+    "fila": 455.1,
+    "col": 877.2,
+    "radio": 66.1
+   },
+   "serie": {
+    "fila": 423.7,
+    "col": 670.8,
+    "radio": 51.0,
+    "angulo_texto_deg": 2,
+    "ancho_px": 85,
+    "alto_px": 11
+   }
+  }
+ }
+}
