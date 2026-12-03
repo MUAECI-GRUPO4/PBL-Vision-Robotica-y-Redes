@@ -107,7 +107,7 @@ scene.add(piezaCinta);
 if (ANCLAS.recogida) {
   for (let i = 1; i <= 4; i++) {
     const d = crearPieza(THREE);
-    d.position.copy(ANCLAS.recogida).add(new THREE.Vector3(0.2 * i, 0.012 * (i % 2 ? 1 : -1), DISCO_ALTO / 2));
+    d.position.copy(ANCLAS.recogida).add(new THREE.Vector3(0.012 * (i % 2 ? 1 : -1), 0.2 * i, DISCO_ALTO / 2));
     d.rotation.z = i * 1.3;
     scene.add(d);
   }

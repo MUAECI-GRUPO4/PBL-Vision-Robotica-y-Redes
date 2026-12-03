@@ -1,6 +1,6 @@
 export function construirEscena(THREE, scene) {
   const ANCLAS = {
-    recogida: new THREE.Vector3(1.00, -0.05, 0.80),
+    recogida: new THREE.Vector3(1.14, -0.30, 0.80),
     camara: new THREE.Vector3(1.60, -0.60, 1.30),
     pilaOK: new THREE.Vector3(0.15, 0.95, 0.565),
     pilaNOK: new THREE.Vector3(-0.50, 0.95, 0.565)
@@ -111,60 +111,78 @@ export function construirEscena(THREE, scene) {
 
   function crearJaula() {
     const g = etiquetar(new THREE.Group(), 'jaula', 'Jaula de seguridad');
-    const X0 = -2.0, X1 = 3.1, Y0 = -2.3, Y1 = 2.9, h = 2.0;
-    const cx = (X0 + X1) / 2, cy = (Y0 + Y1) / 2, lx = X1 - X0, ly = Y1 - Y0;
-    const nx = 5, ny = 4;
+    const X0 = -2.0, X1 = 3.1, Y0 = -2.3, Y1 = 2.9, H = 2.0;
+    const matMarco = new THREE.MeshStandardMaterial({ color: 0xd5d8db, roughness: 0.4, metalness: 0.6 });
+    const matZocalo = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.5, metalness: 0.4 });
 
-    for (let i = 0; i <= nx; i++) {
-      const x = X0 + (lx * i) / nx;
-      poner(g, caja(0.05, 0.05, h, matAlum), x, Y0, h / 2);
-      poner(g, caja(0.05, 0.05, h, matAlum), x, Y1, h / 2);
-    }
-    for (let k = 1; k < ny; k++) {
-      const y = Y0 + (ly * k) / ny;
-      poner(g, caja(0.05, 0.05, h, matAlum), X0, y, h / 2);
-      poner(g, caja(0.05, 0.05, h, matAlum), X1, y, h / 2);
-    }
+    const texMalla = texCanvas(32, 32, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#a3aab3';
+      ctx.fillRect(0, 0, w, 2);
+      ctx.fillRect(0, 0, 2, h);
+    }, 1, 1);
+    texMalla.wrapS = texMalla.wrapT = THREE.RepeatWrapping;
+    const matMalla = new THREE.MeshStandardMaterial({
+      map: texMalla, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.3
+    });
 
-    for (const z of [0.02, 1.0, 1.98]) {
-      poner(g, caja(lx, 0.04, 0.04, matAlum), cx, Y1, z);
-      poner(g, caja(0.04, ly, 0.04, matAlum), X1, cy, z);
-    }
-
-    const panelMalla = (w, hPanel) => {
-      const tex = texCanvas(64, 64, (ctx, cw, ch) => {
-        ctx.clearRect(0, 0, cw, ch);
-        ctx.fillStyle = '#525963';
-        ctx.fillRect(0, 0, cw, 6);
-        ctx.fillRect(0, 0, 6, ch);
-      }, w / 0.05, hPanel / 0.05);
-      return new THREE.Mesh(
-        new THREE.PlaneGeometry(w, hPanel),
-        new THREE.MeshStandardMaterial({
-          map: tex,
-          transparent: true,
-          alphaTest: 0.4,
-          side: THREE.DoubleSide,
-          roughness: 0.6
-        })
-      );
+    const panel = (ancho) => {
+      const p = new THREE.Group();
+      const alto = H - 0.2;
+      const malla = new THREE.Mesh(new THREE.PlaneGeometry(ancho - 0.06, alto - 0.06), matMalla.clone());
+      malla.material.map = texMalla.clone();
+      malla.material.map.needsUpdate = true;
+      malla.material.map.wrapS = malla.material.map.wrapT = THREE.RepeatWrapping;
+      malla.material.map.repeat.set((ancho - 0.06) / 0.05, (alto - 0.06) / 0.05);
+      malla.rotation.x = Math.PI / 2;
+      poner(p, malla, 0, 0, 0.2 + alto / 2);
+      poner(p, caja(ancho, 0.03, 0.03, matMarco), 0, 0, H - 0.015);
+      poner(p, caja(ancho, 0.03, 0.03, matMarco), 0, 0, 0.215);
+      poner(p, caja(0.03, 0.03, alto, matMarco), -ancho / 2 + 0.015, 0, 0.2 + alto / 2);
+      poner(p, caja(0.03, 0.03, alto, matMarco), ancho / 2 - 0.015, 0, 0.2 + alto / 2);
+      poner(p, caja(ancho, 0.02, 0.2, matZocalo), 0, 0, 0.1);
+      return p;
     };
 
-    const mallaFondo = panelMalla(lx, h);
-    mallaFondo.rotation.x = Math.PI / 2;
-    poner(g, mallaFondo, cx, Y1, h / 2);
+    const lado = (x0, y0, x1, y1, n, puerta = -1) => {
+      const largo = Math.hypot(x1 - x0, y1 - y0);
+      const ang = Math.atan2(y1 - y0, x1 - x0);
+      const ancho = largo / n;
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n;
+        const p = panel(ancho);
+        p.position.set(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0);
+        p.rotation.z = ang;
+        g.add(p);
+        if (k === puerta) {
+          poner(p, caja(0.03, 0.05, 0.3, matNegro), ancho / 2 - 0.12, -0.04, 1.0);
+          poner(p, caja(ancho, 0.02, 0.03, matMarco), 0, 0, 1.0);
+        }
+      }
+    };
+    lado(X0, Y0, X1, Y0, 5, 2);
+    lado(X1, Y0, X1, Y1, 5);
+    lado(X1, Y1, X0, Y1, 5);
+    lado(X0, Y1, X0, Y0, 5);
 
-    const mallaDer = panelMalla(ly, h);
-    mallaDer.rotation.x = Math.PI / 2;
-    mallaDer.rotation.z = Math.PI / 2;
-    poner(g, mallaDer, X1, cy, h / 2);
+    const poste = (x, y) => poner(g, caja(0.06, 0.06, H, matMarco), x, y, H / 2);
+    const nx = 5, ny = 5;
+    for (let i = 0; i <= nx; i++) {
+      poste(X0 + ((X1 - X0) * i) / nx, Y0);
+      poste(X0 + ((X1 - X0) * i) / nx, Y1);
+    }
+    for (let k = 1; k < ny; k++) {
+      poste(X0, Y0 + ((Y1 - Y0) * k) / ny);
+      poste(X1, Y0 + ((Y1 - Y0) * k) / ny);
+    }
 
     return g;
   }
 
   function crearCinta() {
     const g = etiquetar(new THREE.Group(), 'cinta', 'Cinta transportadora');
-    g.position.set(1.5, 0, 0);
+    g.position.set(1.2, 0.1, 0);
+    g.rotation.z = -Math.PI / 2;
 
     const texBanda = texCanvas(64, 64, (ctx, w, h) => {
       ctx.fillStyle = '#1d3557';
@@ -199,11 +217,11 @@ export function construirEscena(THREE, scene) {
     poner(g, caja(0.03, 0.34, 0.03, matChapa), -0.58, 0, 0.24);
     poner(g, caja(0.03, 0.34, 0.03, matChapa), 0.58, 0, 0.24);
 
-    poner(g, caja(0.12, 0.10, 0.12, matChapa), 0.60, -0.24, 0.72);
+    poner(g, caja(0.12, 0.10, 0.12, matChapa), 0.60, 0.24, 0.72);
     const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.2, 20), matChapa);
     motor.rotation.x = Math.PI / 2;
     motor.castShadow = true;
-    poner(g, motor, 0.60, -0.39, 0.72);
+    poner(g, motor, 0.60, 0.39, 0.72);
 
     const guia = caja(1.2, 0.022, 0.03, matAlum);
     guia.rotation.z = THREE.MathUtils.degToRad(-12);
@@ -237,8 +255,7 @@ export function construirEscena(THREE, scene) {
 
   function crearTorno() {
     const g = etiquetar(new THREE.Group(), 'torno', 'Torno / Centro de mecanizado');
-    g.position.set(0.95, 1.85, 0);
-    g.rotation.z = -Math.PI / 2;
+    g.position.set(0.3, 1.95, 0);
 
     poner(g, caja(1.56, 0.65, 0.14, matNegro), 0, 0.10, 0.07);
 
@@ -415,7 +432,7 @@ export function construirEscena(THREE, scene) {
 
   function crearArmarioControl() {
     const g = etiquetar(new THREE.Group(), 'armario_control', 'Armario de control');
-    g.position.set(-0.2, -1.7, 0);
+    g.position.set(2.2, -2.0, 0);
     g.rotation.z = Math.PI / 2;
 
     poner(g, caja(0.60, 0.62, 1.50, matNegro), 0, 0, 0.75);
@@ -471,8 +488,8 @@ export function construirEscena(THREE, scene) {
 
   function crearArmarioKuka() {
     const g = etiquetar(new THREE.Group(), 'armario_kuka', 'Armario KUKA');
-    g.position.set(2.4, -1.7, 0);
-    g.rotation.z = -Math.PI / 2;
+    g.position.set(2.85, -1.95, 0);
+    g.rotation.z = Math.PI;
     const matNaranja = new THREE.MeshStandardMaterial({ color: 0xe8641b, roughness: 0.42, metalness: 0.15 });
     poner(g, caja(0.5, 0.5, 1.0, matNaranja), 0, 0, 0.50);
     poner(g, caja(0.46, 0.46, 0.04, matNegro), 0, 0, 0.02);
@@ -559,11 +576,11 @@ export function construirEscena(THREE, scene) {
 
   function crearCablesSuelo() {
     const g = etiquetar(new THREE.Group(), 'cables_suelo', 'Cables de suelo');
-    g.add(crearCable([[-0.35, -0.18, 0.03], [-0.42, -0.6, 0.015], [-0.36, -1.0, 0.015], [-0.25, -1.38, 0.03]], 0.012, 0x181a1d));
-    g.add(crearCable([[-0.32, -0.26, 0.03], [-0.30, -0.7, 0.014], [-0.22, -1.1, 0.014], [-0.12, -1.38, 0.03]], 0.010, 0x2e8b57));
+    g.add(crearCable([[-0.35, -0.18, 0.03], [0.4, -0.9, 0.015], [1.4, -1.5, 0.015], [2.1, -1.75, 0.03]], 0.012, 0x181a1d));
+    g.add(crearCable([[-0.32, -0.26, 0.03], [0.5, -1.0, 0.014], [1.5, -1.6, 0.014], [2.2, -1.85, 0.03]], 0.010, 0x2e8b57));
     g.add(crearCable([[-0.38, -0.05, 0.03], [-0.75, -0.1, 0.015], [-1.1, -0.15, 0.015], [-1.32, -0.2, 0.03]], 0.013, 0x181a1d));
-    g.add(crearCable([[0.05, -1.62, 0.02], [0.9, -1.4, 0.014], [1.9, -1.0, 0.014], [2.9, -0.62, 0.02]], 0.010, 0x1b6ca8));
-    g.add(crearCable([[-0.10, 0.35, 0.02], [0.05, 0.8, 0.014], [0.45, 1.3, 0.014], [0.60, 1.75, 0.02]], 0.011, 0x181a1d));
+    g.add(crearCable([[2.9, -1.6, 0.02], [3.0, -1.2, 0.014], [2.98, -0.85, 0.014], [2.97, -0.62, 0.02]], 0.010, 0x1b6ca8));
+    g.add(crearCable([[-0.10, 0.35, 0.02], [0.0, 0.9, 0.014], [0.2, 1.3, 0.014], [0.3, 1.55, 0.02]], 0.011, 0x181a1d));
     return g;
   }
 
