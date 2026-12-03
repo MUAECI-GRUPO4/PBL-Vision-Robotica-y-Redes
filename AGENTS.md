@@ -13,7 +13,7 @@ Contexto compartido para cualquier asistente de IA (y para las personas). Si ere
 4. Repo público: nada de claves, `.env`, certificados, DNI, correos ni rutas personales.
 5. El contrato manda: `docs/contratos.md` (Redes) y `vision/docs/PROTOCOLO_VCP.md` (Visión). Si hay duda o contradicción, avisa; no inventes campos ni valores.
 6. Cambios mínimos. No refactorices ni añadas opciones que nadie pidió. Di siempre qué probaste y qué no.
-7. Al acabar con algo duradero, actualiza `contexto/` **en el mismo PR** (ver `contexto/comun/como-usar-ia.md`). No edites `contexto/comun/` en este repo solo: va igual en los dos.
+7. **Cierre obligatorio, sin que te lo pidan:** al terminar cada tarea o sesión, actualiza `contexto/` siguiendo `contexto/comun/cierre.md` (decisiones, trampas, estado, bitácora) en el mismo commit que el código, y acaba tu respuesta con «Contexto actualizado: <ficheros>» o «Sin cambios de contexto». `contexto/comun/` se puede ampliar, pero se sincroniza con el otro repo (`tools/sync-contexto.sh`).
 
 ## Qué leer según la tarea
 | Tarea | Lee |
@@ -24,6 +24,7 @@ Contexto compartido para cualquier asistente de IA (y para las personas). Si ere
 | Por qué se hizo así | `contexto/decisiones.md` |
 | Escribir documentos o código | `contexto/comun/estilo.md` |
 | Siglas | `contexto/comun/glosario.md` |
+| Al terminar cualquier tarea | `contexto/comun/cierre.md` (o `/cierre` en Claude Code) |
 | Retomar el trabajo de otra persona | `contexto/bitacora/` (las notas más recientes) |
 | Pasarelas, servidor, TLS, web de Redes | `docs/contratos.md`, `src/pki/README.md` |
 | Robot, HALCON, puente, web 3D | `vision/docs/ESTADO.md`, `vision/docs/PROTOCOLO_VCP.md`, `vision/docs/HALLAZGOS.md` |
