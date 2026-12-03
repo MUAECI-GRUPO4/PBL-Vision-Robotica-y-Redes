@@ -1,0 +1,583 @@
+export function construirEscena(THREE, scene) {
+  const ANCLAS = {
+    recogida: new THREE.Vector3(0.85, -0.75, 0.84),
+    camara: new THREE.Vector3(1.10, 0, 1.25),
+    pilaOK: new THREE.Vector3(0.82, 0.50, 0.60),
+    pilaNOK: new THREE.Vector3(0.48, 0.84, 0.60)
+  };
+
+  const matChapa = new THREE.MeshStandardMaterial({ color: 0xe9e7df, roughness: 0.45, metalness: 0.15 });
+  const matAlum = new THREE.MeshStandardMaterial({ color: 0xd5d8db, roughness: 0.35, metalness: 0.65 });
+  const matNegro = new THREE.MeshStandardMaterial({ color: 0x1e2124, roughness: 0.55, metalness: 0.2 });
+  const matAmarillo = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.4, metalness: 0.1 });
+  const matGris = new THREE.MeshStandardMaterial({ color: 0x6c727a, roughness: 0.5, metalness: 0.4 });
+  const matPlata = new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.22, metalness: 0.85 });
+
+  function caja(w, d, h, material) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), material);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  }
+
+  function poner(padre, obj, x, y, z) {
+    obj.position.set(x, y, z);
+    padre.add(obj);
+    return obj;
+  }
+
+  function etiquetar(grupo, nombre, etiqueta) {
+    grupo.name = nombre;
+    grupo.userData.etiqueta = etiqueta;
+    return grupo;
+  }
+
+  function texCanvas(w, h, dibujar, repX = 1, repY = 1) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    dibujar(c.getContext('2d'), w, h);
+    const tex = new THREE.CanvasTexture(c);
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    if (repX !== 1 || repY !== 1) {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repX, repY);
+    }
+    return tex;
+  }
+
+  function placaTexto(w, h, texto, bg = '#15181c', fg = '#f2f4f7', tam = 36) {
+    const tex = texCanvas(256, 96, (ctx, cw, ch) => {
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.strokeStyle = '#4a5058';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, cw - 8, ch - 8);
+      ctx.fillStyle = fg;
+      ctx.font = `bold ${tam}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(texto, cw / 2, ch / 2);
+    });
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.1 })
+    );
+    return m;
+  }
+
+  function pataAngulo(padre, x, y, h, sx = 1, sy = 1, mat = matChapa) {
+    const ala = 0.04;
+    const esp = 0.006;
+    poner(padre, caja(ala, esp, h, mat), x + sx * (ala / 2 - esp / 2), y, h / 2);
+    poner(padre, caja(esp, ala, h, mat), x, y + sy * (ala / 2 - esp / 2), h / 2);
+  }
+
+  function crearCable(puntos, radio, color) {
+    const curva = new THREE.CatmullRomCurve3(puntos.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+    const m = new THREE.Mesh(
+      new THREE.TubeGeometry(curva, 24, radio, 8, false),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1 })
+    );
+    m.castShadow = true;
+    return m;
+  }
+
+  function crearSuelo() {
+    const texBaldosas = texCanvas(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#bfc2c6';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#9ea3a9';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+    }, 9 / 0.4, 8 / 0.4);
+
+    const baldosas = new THREE.Mesh(
+      new THREE.PlaneGeometry(9, 8),
+      new THREE.MeshStandardMaterial({ map: texBaldosas, roughness: 0.85, metalness: 0.05 })
+    );
+    baldosas.position.set(0.4, 0, 0);
+    scene.add(baldosas);
+
+    const suelo = new THREE.Mesh(
+      new THREE.PlaneGeometry(9, 8),
+      new THREE.ShadowMaterial({ opacity: 0.35 })
+    );
+    suelo.position.set(0.4, 0, 0.001);
+    suelo.receiveShadow = true;
+    scene.add(suelo);
+  }
+
+  function crearJaula() {
+    const g = etiquetar(new THREE.Group(), 'jaula', 'Jaula de seguridad');
+    const xs = [-1.9, -0.98, -0.06, 0.86, 1.78, 2.7];
+    const ys = [-2.1, -1.05, 0, 1.05, 2.1];
+    const h = 2.0;
+
+    for (const x of xs) {
+      poner(g, caja(0.05, 0.05, h, matAlum), x, -2.1, h / 2);
+      poner(g, caja(0.05, 0.05, h, matAlum), x, 2.1, h / 2);
+    }
+    for (const y of ys.slice(1, -1)) {
+      poner(g, caja(0.05, 0.05, h, matAlum), -1.9, y, h / 2);
+      poner(g, caja(0.05, 0.05, h, matAlum), 2.7, y, h / 2);
+    }
+
+    for (const z of [0.02, 1.0, 1.98]) {
+      poner(g, caja(4.6, 0.04, 0.04, matAlum), 0.4, 2.1, z);
+      poner(g, caja(0.04, 4.2, 0.04, matAlum), 2.7, 0, z);
+    }
+
+    const panelMalla = (w, hPanel) => {
+      const tex = texCanvas(64, 64, (ctx, cw, ch) => {
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.fillStyle = '#525963';
+        ctx.fillRect(0, 0, cw, 6);
+        ctx.fillRect(0, 0, 6, ch);
+      }, w / 0.05, hPanel / 0.05);
+      return new THREE.Mesh(
+        new THREE.PlaneGeometry(w, hPanel),
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          transparent: true,
+          alphaTest: 0.4,
+          side: THREE.DoubleSide,
+          roughness: 0.6
+        })
+      );
+    };
+
+    const mallaFondo = panelMalla(4.6, h);
+    mallaFondo.rotation.x = Math.PI / 2;
+    poner(g, mallaFondo, 0.4, 2.1, h / 2);
+
+    const mallaDer = panelMalla(4.2, h);
+    mallaDer.rotation.x = Math.PI / 2;
+    mallaDer.rotation.z = Math.PI / 2;
+    poner(g, mallaDer, 2.7, 0, h / 2);
+
+    return g;
+  }
+
+  function crearCinta() {
+    const g = etiquetar(new THREE.Group(), 'cinta', 'Cinta transportadora');
+    g.position.set(1.25, -0.75, 0);
+
+    const texBanda = texCanvas(64, 64, (ctx, w, h) => {
+      ctx.fillStyle = '#1d3557';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#25426b';
+      ctx.fillRect(0, 0, 6, h);
+      ctx.fillStyle = '#172a46';
+      ctx.fillRect(32, 0, 4, h);
+    }, 18, 4);
+
+    const matBanda = new THREE.MeshStandardMaterial({ map: texBanda, roughness: 0.75, metalness: 0.05 });
+    poner(g, caja(1.30, 0.36, 0.02, matBanda), 0, 0, 0.79);
+
+    for (const rx of [-0.65, 0.65]) {
+      const rodillo = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.37, 20), matGris);
+      rodillo.castShadow = true;
+      rodillo.receiveShadow = true;
+      poner(g, rodillo, rx, 0, 0.762);
+    }
+
+    poner(g, caja(1.34, 0.02, 0.05, matChapa), 0, -0.19, 0.805);
+    poner(g, caja(1.34, 0.02, 0.05, matChapa), 0, 0.19, 0.805);
+    poner(g, caja(1.32, 0.38, 0.05, matChapa), 0, 0, 0.755);
+
+    pataAngulo(g, -0.58, -0.18, 0.73, 1, 1);
+    pataAngulo(g, 0.58, -0.18, 0.73, -1, 1);
+    pataAngulo(g, -0.58, 0.18, 0.73, 1, -1);
+    pataAngulo(g, 0.58, 0.18, 0.73, -1, -1);
+
+    poner(g, caja(1.16, 0.03, 0.03, matChapa), 0, -0.17, 0.24);
+    poner(g, caja(1.16, 0.03, 0.03, matChapa), 0, 0.17, 0.24);
+    poner(g, caja(0.03, 0.34, 0.03, matChapa), -0.58, 0, 0.24);
+    poner(g, caja(0.03, 0.34, 0.03, matChapa), 0.58, 0, 0.24);
+
+    poner(g, caja(0.11, 0.11, 0.11, matChapa), 0.65, -0.25, 0.74);
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.16, 18), matChapa);
+    motor.rotation.z = Math.PI / 2;
+    motor.castShadow = true;
+    poner(g, motor, 0.52, -0.25, 0.74);
+
+    const guia = caja(1.2, 0.03, 0.03, matAlum);
+    guia.rotation.z = THREE.MathUtils.degToRad(-12);
+    poner(g, guia, 0, 0.09, 0.825);
+    poner(g, caja(0.02, 0.02, 0.04, matAlum), -0.45, 0.185, 0.80);
+    poner(g, caja(0.02, 0.02, 0.04, matAlum), 0.45, 0.185, 0.80);
+
+    const placa = placaTexto(0.15, 0.05, 'INALI', '#111418', '#ffffff', 42);
+    placa.rotation.x = Math.PI / 2;
+    poner(g, placa, 0, -0.202, 0.755);
+
+    return g;
+  }
+
+  function crearZapata() {
+    const g = etiquetar(new THREE.Group(), 'zapata', 'Zapata del robot');
+    const matZapata = new THREE.MeshStandardMaterial({ color: 0x4a3f35, roughness: 0.6, metalness: 0.5 });
+    poner(g, caja(0.9, 0.9, 0.02, matZapata), 0, 0, 0.01);
+
+    const geoTornillo = new THREE.CylinderGeometry(0.018, 0.018, 0.014, 6);
+    geoTornillo.rotateX(Math.PI / 2);
+    for (const x of [-0.38, 0.38]) {
+      for (const y of [-0.38, 0.38]) {
+        const t = new THREE.Mesh(geoTornillo, matGris);
+        t.castShadow = true;
+        poner(g, t, x, y, 0.026);
+      }
+    }
+    return g;
+  }
+
+  function crearTorno() {
+    const g = etiquetar(new THREE.Group(), 'torno', 'Torno / Centro de mecanizado');
+    g.position.set(0.2, 1.6, 0);
+
+    poner(g, caja(1.56, 0.65, 0.14, matNegro), 0, 0.10, 0.07);
+
+    const perfil = new THREE.Shape();
+    perfil.moveTo(-0.425, 0.14);
+    perfil.lineTo(0.425, 0.14);
+    perfil.lineTo(0.425, 1.15);
+    perfil.lineTo(-0.18, 1.15);
+    perfil.lineTo(-0.425, 0.55);
+    perfil.closePath();
+
+    const geoCuerpo = new THREE.ExtrudeGeometry(perfil, { depth: 1.6, bevelEnabled: false });
+    geoCuerpo.translate(0, 0, -0.8);
+    geoCuerpo.rotateX(Math.PI / 2);
+    geoCuerpo.rotateZ(Math.PI / 2);
+    const cuerpo = new THREE.Mesh(geoCuerpo, matChapa);
+    cuerpo.castShadow = true;
+    cuerpo.receiveShadow = true;
+    g.add(cuerpo);
+
+    const ang = -Math.atan2(0.245, 0.60);
+    const ventanaGrp = new THREE.Group();
+    ventanaGrp.position.set(0, -0.305, 0.85);
+    ventanaGrp.rotation.x = ang;
+
+    const fondoVentana = new THREE.Mesh(
+      new THREE.BoxGeometry(1.04, 0.008, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.9 })
+    );
+    poner(ventanaGrp, fondoVentana, 0, 0.002, 0);
+
+    const cristal = new THREE.Mesh(
+      new THREE.BoxGeometry(1.04, 0.012, 0.36),
+      new THREE.MeshStandardMaterial({
+        color: 0x15191d,
+        transparent: true,
+        opacity: 0.85,
+        roughness: 0.15,
+        metalness: 0.2
+      })
+    );
+    poner(ventanaGrp, cristal, 0, -0.006, 0);
+
+    poner(ventanaGrp, caja(1.10, 0.02, 0.03, matAlum), 0, -0.01, 0.195);
+    poner(ventanaGrp, caja(1.10, 0.02, 0.03, matAlum), 0, -0.01, -0.195);
+    poner(ventanaGrp, caja(0.03, 0.02, 0.36, matAlum), -0.535, -0.01, 0);
+    poner(ventanaGrp, caja(0.03, 0.02, 0.36, matAlum), 0.535, -0.01, 0);
+    g.add(ventanaGrp);
+
+    poner(g, caja(0.09, 0.07, 0.09, matAmarillo), -0.66, -0.45, 0.42);
+    const matRojo = new THREE.MeshStandardMaterial({ color: 0xd92626, roughness: 0.35, metalness: 0.1 });
+    const seta = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.025, 18), matRojo);
+    seta.castShadow = true;
+    poner(g, seta, -0.66, -0.495, 0.42);
+
+    const placa = placaTexto(0.20, 0.08, 'INALI', '#111418', '#ffffff', 42);
+    placa.rotation.x = Math.PI / 2;
+    poner(g, placa, 0.48, -0.428, 0.36);
+
+    return g;
+  }
+
+  function crearPiramide() {
+    const g = etiquetar(new THREE.Group(), 'piramide', 'Pirámide de referencia');
+    g.position.set(-1.1, 0.7, 0);
+
+    const rTop = 0.26 / Math.SQRT2;
+    const rBot = 0.70 / Math.SQRT2;
+    const geoPir = new THREE.CylinderGeometry(rTop, rBot, 0.95, 4);
+    geoPir.rotateY(Math.PI / 4);
+    geoPir.rotateX(Math.PI / 2);
+    const pir = new THREE.Mesh(geoPir, matChapa);
+    pir.castShadow = true;
+    pir.receiveShadow = true;
+    poner(g, pir, 0, 0, 0.475);
+
+    const plato = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.05, 8), matGris);
+    plato.rotation.x = Math.PI / 2;
+    plato.castShadow = true;
+    plato.receiveShadow = true;
+    poner(g, plato, 0, 0, 0.975);
+
+    const disco = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.008, 24), matPlata);
+    disco.rotation.x = Math.PI / 2;
+    disco.castShadow = true;
+    poner(g, disco, 0, 0, 1.004);
+
+    const angCara = Math.atan2(0.22, 0.95);
+    const placa = placaTexto(0.14, 0.05, 'INALI', '#111418', '#ffffff', 40);
+    placa.rotation.x = Math.PI / 2 - angCara;
+    poner(g, placa, 0, -(0.35 - 0.22 * (0.45 / 0.95)) - 0.006, 0.45);
+
+    return g;
+  }
+
+  function crearEstacionHerramientas() {
+    const g = etiquetar(new THREE.Group(), 'estacion_herramientas', 'Estación de herramientas');
+    g.position.set(-0.9, -1.15, 0);
+
+    const perfilBase = new THREE.Shape();
+    perfilBase.moveTo(-0.22, 0);
+    perfilBase.lineTo(0.22, 0);
+    perfilBase.lineTo(0.10, 0.55);
+    perfilBase.lineTo(-0.10, 0.55);
+    perfilBase.closePath();
+
+    const geoBase = new THREE.ExtrudeGeometry(perfilBase, { depth: 0.46, bevelEnabled: false });
+    geoBase.translate(0, 0, -0.23);
+    geoBase.rotateX(Math.PI / 2);
+    const base = new THREE.Mesh(geoBase, matChapa);
+    base.castShadow = true;
+    base.receiveShadow = true;
+    g.add(base);
+
+    poner(g, caja(0.20, 0.55, 0.70, matChapa), 0, 0, 0.90);
+
+    const rotularX = (texto, y, z) => {
+      const m = placaTexto(0.23, 0.065, texto, '#f5f5f2', '#16181c', 28);
+      m.rotation.x = Math.PI / 2;
+      m.rotation.z = Math.PI / 2;
+      poner(g, m, 0.103, y, z);
+    };
+    rotularX('PULIDORA', 0.135, 1.15);
+    rotularX('SOLDADURA', -0.135, 1.15);
+
+    poner(g, caja(0.06, 0.05, 0.03, matAlum), 0.13, 0.135, 1.01);
+    const cono = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.008, 0.22, 16), matNegro);
+    cono.rotation.x = Math.PI / 2;
+    cono.castShadow = true;
+    poner(g, cono, 0.15, 0.135, 0.90);
+
+    poner(g, caja(0.06, 0.05, 0.03, matAlum), 0.13, -0.135, 1.01);
+    const cuerpoSold = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.16, 16), matNegro);
+    cuerpoSold.rotation.x = Math.PI / 2;
+    cuerpoSold.castShadow = true;
+    poner(g, cuerpoSold, 0.15, -0.135, 0.93);
+    const cabezal = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.012, 0.08, 16), matPlata);
+    cabezal.rotation.x = Math.PI / 2;
+    cabezal.castShadow = true;
+    poner(g, cabezal, 0.15, -0.135, 0.81);
+
+    poner(g, caja(0.10, 0.12, 0.15, matGris), 0.15, 0, 0.42);
+    const texRayo = texCanvas(64, 64, (ctx, w, h) => {
+      ctx.fillStyle = '#25292e';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#f2c200';
+      ctx.beginPath();
+      ctx.moveTo(32, 6);
+      ctx.lineTo(58, 54);
+      ctx.lineTo(6, 54);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#111';
+      ctx.beginPath();
+      ctx.moveTo(34, 19);
+      ctx.lineTo(25, 36);
+      ctx.lineTo(33, 36);
+      ctx.lineTo(29, 50);
+      ctx.lineTo(40, 32);
+      ctx.lineTo(32, 32);
+      ctx.closePath();
+      ctx.fill();
+    });
+    const rayo = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.08, 0.08),
+      new THREE.MeshStandardMaterial({ map: texRayo, roughness: 0.4 })
+    );
+    rayo.rotation.x = Math.PI / 2;
+    rayo.rotation.z = Math.PI / 2;
+    poner(g, rayo, 0.202, 0, 0.42);
+
+    return g;
+  }
+
+  function crearArmarioControl() {
+    const g = etiquetar(new THREE.Group(), 'armario_control', 'Armario de control');
+    g.position.set(-1.0, -1.75, 0);
+
+    poner(g, caja(0.60, 0.62, 1.50, matNegro), 0, 0, 0.75);
+
+    const texRejilla = texCanvas(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#1b1e22';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0e1013';
+      for (let y = 10; y < h - 8; y += 12) ctx.fillRect(10, y, w - 20, 6);
+    });
+    const rejilla = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.36, 0.28),
+      new THREE.MeshStandardMaterial({ map: texRejilla, roughness: 0.7 })
+    );
+    rejilla.rotation.x = Math.PI / 2;
+    poner(g, rejilla, 0, -0.312, 0.35);
+
+    const mando = new THREE.Group();
+    poner(mando, caja(0.18, 0.05, 0.22, matAmarillo), 0, 0, 0);
+    poner(mando, caja(0.12, 0.01, 0.09, matNegro), 0, -0.026, 0.03);
+    poner(mando, caja(0.12, 0.02, 0.02, matAmarillo), 0, -0.015, 0.13);
+    poner(mando, caja(0.02, 0.02, 0.04, matAmarillo), -0.05, -0.015, 0.11);
+    poner(mando, caja(0.02, 0.02, 0.04, matAmarillo), 0.05, -0.015, 0.11);
+    poner(g, mando, -0.12, -0.34, 1.05);
+
+    const rackX = 0.42;
+    const rackMat = matChapa;
+    poner(g, caja(0.035, 0.035, 1.28, rackMat), rackX - 0.09, -0.18, 0.64);
+    poner(g, caja(0.035, 0.035, 1.28, rackMat), rackX + 0.09, -0.18, 0.64);
+    poner(g, caja(0.035, 0.035, 1.28, rackMat), rackX - 0.09, 0.18, 0.64);
+    poner(g, caja(0.035, 0.035, 1.28, rackMat), rackX + 0.09, 0.18, 0.64);
+    for (const z of [0.15, 0.70, 1.25]) {
+      poner(g, caja(0.22, 0.40, 0.03, rackMat), rackX, 0, z);
+    }
+
+    const colores = [
+      0x181a1d, 0x3b4048, 0x181a1d, 0x555b64, 0x2e8b57, 0x181a1d,
+      0x3b4048, 0x181a1d, 0x4b515a, 0x181a1d, 0x3b4048, 0x181a1d
+    ];
+    for (let i = 0; i < 12; i++) {
+      const cy = -0.14 + (i / 11) * 0.28;
+      const cx = rackX + (i % 2 === 0 ? -0.03 : 0.03);
+      g.add(crearCable([
+        [cx - 0.08, cy, 1.18],
+        [cx + 0.04, cy, 0.90],
+        [cx + 0.06, cy, 0.42],
+        [cx + 0.08, cy, 0.02]
+      ], 0.009, colores[i]));
+    }
+
+    return g;
+  }
+
+  function crearArmarioKuka() {
+    const g = etiquetar(new THREE.Group(), 'armario_kuka', 'Armario KUKA');
+    g.position.set(-1.55, -1.10, 0);
+    const matNaranja = new THREE.MeshStandardMaterial({ color: 0xe8641b, roughness: 0.42, metalness: 0.15 });
+    poner(g, caja(0.5, 0.5, 1.0, matNaranja), 0, 0, 0.50);
+    poner(g, caja(0.46, 0.46, 0.04, matNegro), 0, 0, 0.02);
+    const placa = placaTexto(0.18, 0.05, 'KUKA', '#111418', '#e8641b', 40);
+    placa.rotation.x = Math.PI / 2;
+    poner(g, placa, 0, -0.253, 0.85);
+    return g;
+  }
+
+  function crearCamara() {
+    const g = etiquetar(new THREE.Group(), 'camara', 'Cámara y panel de luz');
+
+    poner(g, caja(0.05, 0.05, 1.42, matAlum), 1.90, 0, 0.71);
+    poner(g, caja(0.18, 0.18, 0.02, matAlum), 1.90, 0, 0.01);
+    poner(g, caja(0.38, 0.04, 0.04, matAlum), 1.71, 0, 1.25);
+
+    poner(g, caja(0.04, 0.30, 0.30, matChapa), 1.50, 0, 1.25);
+    const matEmisivo = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveIntensity: 1.8,
+      roughness: 0.2
+    });
+    poner(g, new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.26, 0.26), matEmisivo), 1.479, 0, 1.25);
+
+    const matEsquina = new THREE.MeshStandardMaterial({ color: 0xf29a1f, roughness: 0.4, metalness: 0.1 });
+    for (const y of [-0.132, 0.132]) {
+      for (const z of [1.118, 1.382]) {
+        poner(g, caja(0.046, 0.042, 0.042, matEsquina), 1.50, y, z);
+      }
+    }
+
+    const lente = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.016, 20), matNegro);
+    lente.rotation.z = Math.PI / 2;
+    poner(g, lente, 1.474, 0, 1.25);
+
+    const cuerpoCam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 20), matNegro);
+    cuerpoCam.rotation.z = Math.PI / 2;
+    cuerpoCam.castShadow = true;
+    poner(g, cuerpoCam, 1.61, 0, 1.25);
+
+    for (const dy of [-0.015, 0, 0.015]) {
+      g.add(crearCable([
+        [1.69, dy, 1.24],
+        [1.82, dy * 1.4, 1.18],
+        [1.88, dy * 1.6, 0.65],
+        [1.92, dy * 2, 0.015]
+      ], 0.004, 0x1b6ca8));
+    }
+
+    const luz = new THREE.PointLight(0xeef6ff, 0.55, 2.5);
+    luz.castShadow = false;
+    poner(g, luz, 1.38, 0, 1.25);
+
+    return g;
+  }
+
+  function crearCajaConSoporte(x, y) {
+    const sub = new THREE.Group();
+    sub.position.set(x, y, 0);
+
+    pataAngulo(sub, -0.19, -0.14, 0.55, 1, 1, matGris);
+    pataAngulo(sub, 0.19, -0.14, 0.55, -1, 1, matGris);
+    pataAngulo(sub, -0.19, 0.14, 0.55, 1, -1, matGris);
+    pataAngulo(sub, 0.19, 0.14, 0.55, -1, -1, matGris);
+    poner(sub, caja(0.38, 0.28, 0.02, matGris), 0, 0, 0.54);
+
+    poner(sub, caja(0.40, 0.30, 0.01, matAmarillo), 0, 0, 0.555);
+    poner(sub, caja(0.40, 0.01, 0.15, matAmarillo), 0, -0.145, 0.635);
+    poner(sub, caja(0.40, 0.01, 0.15, matAmarillo), 0, 0.145, 0.635);
+    poner(sub, caja(0.01, 0.28, 0.15, matAmarillo), -0.195, 0, 0.635);
+    poner(sub, caja(0.01, 0.28, 0.15, matAmarillo), 0.195, 0, 0.635);
+
+    return sub;
+  }
+
+  function crearCajasAmarillas() {
+    const g = etiquetar(new THREE.Group(), 'cajas_amarillas', 'Cajas OK / NOK');
+    g.add(crearCajaConSoporte(0.82, 0.50));
+    g.add(crearCajaConSoporte(0.48, 0.84));
+    return g;
+  }
+
+  function crearCablesSuelo() {
+    const g = etiquetar(new THREE.Group(), 'cables_suelo', 'Cables de suelo');
+    g.add(crearCable([[-0.35, -0.18, 0.03], [-0.55, -0.55, 0.015], [-0.72, -1.05, 0.015], [-0.95, -1.45, 0.03]], 0.012, 0x181a1d));
+    g.add(crearCable([[-0.32, -0.26, 0.03], [-0.45, -0.75, 0.014], [-0.55, -1.25, 0.014], [-0.62, -1.55, 0.03]], 0.010, 0x2e8b57));
+    g.add(crearCable([[-0.38, -0.05, 0.03], [-0.75, -0.35, 0.015], [-1.15, -0.75, 0.015], [-1.40, -1.05, 0.03]], 0.013, 0x181a1d));
+    g.add(crearCable([[-0.75, -1.45, 0.02], [0.15, -1.25, 0.014], [1.10, -1.15, 0.014], [1.85, -1.00, 0.02]], 0.010, 0x1b6ca8));
+    g.add(crearCable([[-0.20, 0.35, 0.02], [-0.15, 0.78, 0.014], [0.05, 1.05, 0.014], [0.20, 1.20, 0.02]], 0.011, 0x181a1d));
+    return g;
+  }
+
+  crearSuelo();
+
+  const ESCENA = [
+    crearJaula(),
+    crearCinta(),
+    crearZapata(),
+    crearTorno(),
+    crearPiramide(),
+    crearEstacionHerramientas(),
+    crearArmarioControl(),
+    crearArmarioKuka(),
+    crearCamara(),
+    crearCajasAmarillas(),
+    crearCablesSuelo()
+  ];
+
+  for (const grupo of ESCENA) scene.add(grupo);
+
+  return { ESCENA, ANCLAS };
+}

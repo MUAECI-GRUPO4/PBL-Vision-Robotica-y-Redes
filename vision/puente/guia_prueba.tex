@@ -1,0 +1,113 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[spanish,es-noquoting]{babel}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{booktabs,enumitem,hyperref,tikz,xcolor,array,tabularx,tcolorbox,listings}
+\usetikzlibrary{arrows.meta,positioning}
+\hypersetup{hidelinks}
+\newtcolorbox{aviso}[1][]{colback=orange!8,colframe=orange!70!black,title={#1},fonttitle=\bfseries,boxrule=0.6pt}
+\lstdefinestyle{krl}{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,framerule=0.3pt,
+  commentstyle=\color{green!40!black},keywordstyle=\color{blue!70!black}\bfseries,
+  morekeywords={DEF,END,DECL,INT,REAL,BOOL,TRUE,FALSE,LOOP,ENDLOOP,IF,THEN,ENDIF,FOR,TO,ENDFOR,WAIT,SEC,NOT,WHILE,ENDWHILE,SWITCH,CASE,DEFAULT,ENDSWITCH,DEFDAT,ENDDAT},
+  morecomment=[l]{;},showstringspaces=false,columns=fullflexible,keepspaces=true}
+\lstset{style=krl}
+\newcommand{\kv}[1]{\texttt{#1}}
+\title{Prueba de conexi\'on HALCON -- servidor intermedio -- robot\\\large Gu\'ia para el programa KRL}
+\author{Grupo 4 -- PBL Visi\'on, Rob\'otica y Redes}
+\date{24 de noviembre de 2026}
+\sloppy
+\begin{document}
+\maketitle
+
+\section{Qu\'e se prueba}
+Una pieza completa, de principio a fin, con las tres partes reales y nada m\'as: sin TLS, sin pasarelas y sin servidor central.
+\begin{center}
+\begin{tikzpicture}[box/.style={draw,rounded corners,minimum height=11mm,minimum width=28mm,align=center,font=\small},arr/.style={<->,thick}]
+\node[box] (h) {programa\\HALCON};
+\node[box,right=34mm of h,fill=black!8] (p) {servidor intermedio\\\kv{puente\_kvp.py}};
+\node[box,right=34mm of p,fill=orange!25] (r) {KukaVarProxy\\+ \textbf{tu KRL}};
+\draw[arr] (h)--node[above,font=\scriptsize]{VCP/1, TCP local}node[below,font=\scriptsize]{127.0.0.1:5600}(p);
+\draw[arr] (p)--node[above,font=\scriptsize]{variables KRL}node[below,font=\scriptsize]{IP:7000}(r);
+\end{tikzpicture}
+\end{center}
+HALCON ya est\'a terminado y habla el protocolo VCP/1 (\kv{docs/PROTOCOLO\_VCP.md}). El servidor intermedio traduce cada mensaje a leer o escribir variables del robot. \textbf{Tu parte es el programa KRL y las variables.} El resto ya est\'a hecho y probado contra un robot falso.
+
+\begin{aviso}[Idea clave: KukaVarProxy no avisa, solo responde]
+El robot no recibe mensajes. El servidor intermedio \textbf{escribe} variables y \textbf{lee} las del robot cada vez que HALCON pregunta por el estado (unas 4 veces por segundo). Por eso el KRL \emph{mira} sus variables en un bucle, y las variables del robot deben \textbf{mantener su valor}: un pulso corto se perder\'ia.
+\end{aviso}
+
+\section{Qu\'e hace el robot, en una frase por paso}
+\begin{enumerate}[nosep]
+\item El robot coge una pieza y la presenta quieta: pone \kv{V\_FASE}=1 y sube \kv{V\_CICLO}. HALCON hace una foto.
+\item HALCON pide girar: el servidor escribe \kv{V\_GRADOS}, \kv{V\_CMD}=1 y, \textbf{lo \'ultimo}, \kv{V\_CMD\_SEQ}.
+\item El robot ve que \kv{V\_CMD\_SEQ} cambi\'o. Pone \kv{V\_FASE}=2, gira, suma el \'angulo, pone \kv{V\_FASE}=1 y, \textbf{lo \'ultimo}, \kv{V\_SEQ\_HECHO}.
+\item Se repite hasta que HALCON decide la clase de la pieza y manda apilar: \kv{V\_CLASE}, \kv{V\_CMD}=2, \kv{V\_CMD\_SEQ}. El robot pone \kv{V\_FASE}=3, apila, y vuelve a \kv{V\_FASE}=0 con \kv{V\_SEQ\_HECHO} al final.
+\item El robot coge la siguiente pieza y vuelve al paso 1.
+\end{enumerate}
+
+\section{Las nueve variables}
+Todas globales, en \kv{\$config.dat}. Cada una tiene un solo escritor. Las declaraciones listas para pegar est\'an en \kv{config\_dat\_variables.txt}.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+Variable & Tipo & La escribe & Significado \\
+\midrule
+\kv{V\_FASE} & \kv{INT} & robot & 0 libre, 1 pieza en posici\'on, 2 girando, 3 apilando, 9 error \\
+\kv{V\_CICLO} & \kv{INT} & robot & Piezas presentadas; sube 1 con cada pieza nueva \\
+\kv{V\_SEQ\_HECHO} & \kv{INT} & robot & \kv{V\_CMD\_SEQ} de la \'ultima orden \emph{terminada}. Se escribe la \'ultima \\
+\kv{V\_ANGULO} & \kv{REAL} & robot & Giro acumulado de la pieza, en grados \\
+\kv{V\_LATIDO} & \kv{INT} & robot & Sube 1 al menos cada 0,5\,s mientras el programa corre \\
+\kv{V\_CMD} & \kv{INT} & puente & 1 rotar, 2 apilar \\
+\kv{V\_GRADOS} & \kv{REAL} & puente & Grados a girar (si \kv{V\_CMD}=1) \\
+\kv{V\_CLASE} & \kv{INT} & puente & Mont\'on de destino, 0 a 4 o 9 (si \kv{V\_CMD}=2) \\
+\kv{V\_CMD\_SEQ} & \kv{INT} & puente & N\'umero de orden. \textbf{La ``campana'':} se escribe la \'ultima; el robot act\'ua cuando cambia \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\kv{V\_LATIDO} es la \'unica variable que no estaba en el protocolo de HALCON. Sin ella el servidor no puede saber si el programa KRL est\'a parado y dar\'ia por buenos datos viejos.
+
+\paragraph{Tres reglas.}
+(1)~Lo que avisa se escribe lo \'ultimo: \kv{V\_CMD\_SEQ} y \kv{V\_SEQ\_HECHO}.
+(2)~Al arrancar, el programa copia el \kv{V\_CMD\_SEQ} actual como ``ya visto'': nunca ejecuta una orden vieja.
+(3)~Una orden con el mismo n\'umero no se repite.
+
+\section{El programa}
+Est\'a en \kv{G4\_VISION.src}. \textbf{No tiene movimientos}: donde pone ``aqu\'i ir\'ia'' va el movimiento real. Los n\'umeros de \kv{ESPERA} son d\'ecimas de 2 segundos, de modo que cada fase de prueba dura 2\,s.
+\lstinputlisting{G4_VISION.src}
+\begin{aviso}[Limitaci\'on conocida: el latido y los movimientos reales]
+El latido solo sube dentro de \kv{ESPERA}. Cuando metas un movimiento real (\kv{PTP}, \kv{LIN}), el programa se queda dentro y el latido se para; si pasa de 1,5\,s, HALCON ver\'a la fase como desconocida y no actuar\'a. Soluci\'on para entonces: subir el latido desde el int\'erprete \emph{Submit} (\kv{SPS.SUB}), que corre aparte del programa.
+\end{aviso}
+
+\section{C\'omo probarlo, de menos a m\'as}
+\subsection{Paso 1: solo el robot}
+Declara las variables en \kv{\$config.dat} (grupo \emph{Experto}). Selecciona y arranca \kv{G4\_VISION} (en T1 vale: no hay movimientos). En \emph{Display $\to$ Variable $\to$ Individual}:
+\begin{enumerate}[nosep]
+\item \kv{V\_LATIDO} sube sin parar. A los 2\,s, \kv{V\_FASE}=1 y \kv{V\_CICLO}=1.
+\item Escribe \kv{V\_GRADOS}=30, \kv{V\_CMD}=1 y despu\'es \kv{V\_CMD\_SEQ}=1. Debe pasar: \kv{V\_FASE}=2, a los 2\,s \kv{V\_FASE}=1, \kv{V\_ANGULO}=30 y \kv{V\_SEQ\_HECHO}=1.
+\item Escribe \kv{V\_CLASE}=0, \kv{V\_CMD}=2 y \kv{V\_CMD\_SEQ}=2. Debe pasar: \kv{V\_FASE}=3, luego 0, \kv{V\_ANGULO}=0, \kv{V\_SEQ\_HECHO}=2, y a los 2\,s una pieza nueva (\kv{V\_CICLO}=2).
+\end{enumerate}
+\subsection{Paso 2: servidor intermedio contra el robot}
+En el PC de HALCON, con la IP del controlador (a confirmar; KukaVarProxy tiene que estar arrancado y escuchar en el puerto 7000):
+\begin{lstlisting}[language={},basicstyle=\ttfamily\footnotesize]
+cd puente
+python3 puente_kvp.py --kvp-host <IP_DEL_KRC4>
+\end{lstlisting}
+El servidor imprime cada mensaje que entra (\kv{<<}) y sale (\kv{>>}). Si \kv{V\_LATIDO} no se puede leer, el servidor dar\'a la fase como \kv{DESCONOCIDO}; es la se\~nal de que algo falla en la conexi\'on con KVP, no en HALCON.
+\subsection{Paso 3: HALCON completo}
+Con el robot ya en marcha y el servidor intermedio escuchando, se arranca el programa de HALCON (\kv{hdevelop/pbl\_final\_vision.hdev}) con su configuraci\'on normal: conecta a \kv{127.0.0.1:5600}. Resultado esperado: una pieza completa con sus giros, \kv{APILAR} y el resumen final sin mensajes descartados.
+
+\section{Qu\'e est\'a comprobado y qu\'e no}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}X l@{}}
+\toprule
+& Estado \\
+\midrule
+HALCON real + servidor intermedio + KVP falso: una pieza completa (24 giros y apilar, 221 mensajes, 0 descartes) & comprobado \\
+Servidor intermedio: 17 pruebas autom\'aticas (\kv{test\_puente.py}) con \'ordenes repetidas, orden ocupada, KVP ca\'ido y basura & comprobado \\
+Formato binario de KukaVarProxy (\kv{kvp.py}) & \textbf{sin verificar} \\
+Programa \kv{G4\_VISION.src} compilado y ejecutado en un KRC4 & \textbf{sin probar} \\
+Que KVP encuentre las variables de \kv{\$config.dat} por su nombre & \textbf{sin probar} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+El KVP falso y el cliente se escribieron con el mismo formato, as\'i que su acuerdo no prueba que el formato sea el del robot. Si el paso~2 falla al leer la primera variable, el fallo est\'a en una sola funci\'on: \kv{\_pedir} de \kv{kvp.py}.
+\end{document}

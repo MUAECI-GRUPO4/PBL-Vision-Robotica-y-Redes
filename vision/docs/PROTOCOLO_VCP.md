@@ -152,3 +152,40 @@ El robot solo ejecuta cuando `V_CMD_SEQ` cambia respecto a la copia que guardó.
 | `V_LATIDO` | INT | robot → visión | contador que el robot sube cada ≤ 0,5 s mientras corre su programa; el puente lo usa para calcular `edad_ms` (si no cambia, el dato envejece y la fase pasa a `DESCONOCIDO`) |
 
 Implementación mínima de prueba: `puente/` (`puente_kvp.py`, sin TLS ni servidor central) y `puente/G4_VISION.src` (lado KRL).
+
+## 10. Página web del puente (solo lectura)
+
+`puente_kvp.py` publica además una página informativa del proceso (no forma parte de VCP/1: no cambia ningún mensaje de §3
+ni lo que ve HALCON o el robot). Es **solo lectura**: no hay ninguna ruta que ordene nada al robot.
+
+Argumentos: `--web-puerto` (def. 8081; 0 = sin web), `--web-host` (def. `0.0.0.0`), `--imagenes` (def. `../halcon/imagenes`),
+`--config` (def. `../halcon/config/vision.json`, solo para leer `disco.*` y `vision.paso_grados`).
+
+| Ruta | Respuesta |
+|---|---|
+| `/` y ficheros de `puente/web/` | La página (HTML, JS, CSS, modelo 3D). Sin listado de directorios. |
+| `/events` | Server-Sent Events: un `snapshot` y después eventos. Un comentario `: ka` cada 15 s. |
+| `/img/<nombre>.jpg` | JPEG de la carpeta de imágenes (`^[A-Za-z0-9_.-]+\.jpg$`); nunca una ruta sacada de un mensaje. |
+| `/api/estado` | El mismo `snapshot` en JSON, para depurar. |
+
+Cada evento es una línea `data: {json}` con campo `t`:
+
+| `t` | Campos | Cuándo |
+|---|---|---|
+| `snapshot` | `enlace {halcon, robot}`, `fase`, `ciclo`, `angulo`, `ejes` (6 grados o `null`), `pieza` (`null` o `{pieza, ciclo, vistas: [eventos imagen]}`), `ultimas` (hasta 20 `pieza_fin`), `kpi {piezas, buenas, malas, ultimo_ms}`, `eventos` (hasta 200), `disco {eje_fila, eje_col, sentido}` (`null` si no se pudo leer), `grados_paso` | primero, al conectar |
+| `enlace` | `halcon`, `robot` (bool) | HALCON conecta o se cae; el robot responde o no |
+| `ejes` | `a` (A1..A6, grados), `ts` | ~4 Hz mientras se lean `$AXIS_ACT` |
+| `fase` | `fase` (`LIBRE`, `EN_POSICION`, `MOVIENDO`, `APILANDO`, `DESCONOCIDO`), `ciclo`, `angulo`, `estado_g4` (0-4 o `null`) | al cambiar |
+| `pieza_ini` | `pieza`, `ciclo`, `ts` | HALCON manda `pieza_ini` |
+| `imagen` | `pieza`, `paso`, `angulo`, `f00`, `f01`, `serie`, `coinc`, `conf`, `ms`, `ancho`, `alto`, `url` (`/img/<fichero>`; `""` si HALCON no guardó) | HALCON manda `imagen` |
+| `pieza_fin` | `pieza`, `ciclo`, `clase`, `clase_txt`, `faltan`, `serie`, `conf`, `vistas`, `giro_total`, `ms`, `disco_url` (`""` si no hay), `kpi` | HALCON manda `pieza_fin` |
+| `evento` | `nivel`, `origen`, `texto`, `pieza`, `ts` | HALCON manda `evento` |
+
+`kpi`: `piezas` = piezas terminadas, `buenas` = clase 0, `malas` = el resto, `ultimo_ms` = duración de la última.
+
+**Disco en el navegador** (igual que `disco_montar`): `ancho` y `alto` de `imagen` son los de la captura original (1280×1024);
+la imagen de `/img` es la anotada, a otro ancho, así que `f = naturalWidth / ancho`. Lienzo cuadrado de lado `2R`, con
+`R = f · max(distancia del eje (eje_fila, eje_col) a las 4 esquinas de la captura original)`. Por cada `imagen`, con `ang0`
+el ángulo de la primera vista de la pieza: `translate(R, R); rotate(sentido · rad(angulo − ang0)); translate(−eje_col·f, −eje_fila·f); drawImage`.
+(Comprobado con las 24 vistas del 26/11: este signo da un disco igual al `disco_montar` de HALCON, diferencia media 2/255; HALCON y `canvas` giran al revés, por eso aquí es `+sentido`.) Las vistas en vivo
+llevan los contornos dibujados; al llegar `pieza_fin` se enseña al lado el disco limpio de HALCON (`disco_url`).

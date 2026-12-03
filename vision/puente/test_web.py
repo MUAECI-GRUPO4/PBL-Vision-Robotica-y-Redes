@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Prueba de la página web del puente: eventos SSE, /img, rutas peligrosas y que el puente no dependa de la web. Sale 1 si algo falla."""
+import http.client
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+fallos = []
+
+
+def check(nombre, cond):
+    print(("PASS " if cond else "FAIL ") + nombre)
+    if not cond:
+        fallos.append(nombre)
+
+
+def libre():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def get(puerto, ruta, metodo="GET"):
+    c = http.client.HTTPConnection("127.0.0.1", puerto, timeout=5)
+    c.request(metodo, ruta)
+    r = c.getresponse()
+    cuerpo = r.read()
+    c.close()
+    return r.status, r.getheader("Content-Type"), cuerpo
+
+
+class Sse(threading.Thread):
+    def __init__(self, puerto):
+        super().__init__(daemon=True)
+        self.s = socket.create_connection(("127.0.0.1", puerto), timeout=5)
+        self.s.sendall(b"GET /events HTTP/1.0\r\nHost: x\r\n\r\n")
+        self.eventos, self.cabecera, self.parar = [], b"", False
+
+    def run(self):
+        f = self.s.makefile("rb")
+        try:
+            while True:
+                linea = f.readline()
+                if not linea:
+                    return
+                if linea.startswith(b"HTTP/") or (not self.eventos and not linea.startswith(b"data:") and b":" in linea):
+                    self.cabecera += linea
+                if linea.startswith(b"data: "):
+                    self.eventos.append(json.loads(linea[6:]))
+        except OSError:
+            pass
+
+
+def main():
+    kp, pp, wp = libre(), libre(), libre()
+    tmp = Path(tempfile.mkdtemp())
+    imagenes = tmp / "imagenes"
+    cfg = tmp / "vision.json"
+    cfg.write_text(json.dumps({"disco": {"eje_fila": 648, "eje_col": -376, "sentido": -1}, "vision": {"paso_grados": 15}}))
+    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp),
+                               "--t-pick", "0.5", "--t-giro", "0.1", "--t-apilar", "0.3"], stdout=subprocess.DEVNULL)]
+    time.sleep(0.5)
+    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp),
+                                   "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp), "--web-puerto", str(wp),
+                                   "--web-host", "127.0.0.1", "--imagenes", str(imagenes), "--config", str(cfg)],
+                                  stdout=subprocess.DEVNULL))
+    time.sleep(1.0)
+    try:
+        sse = Sse(wp)
+        sse.start()
+        time.sleep(0.5)
+        check("SSE: primer evento = snapshot con calibración del disco",
+              bool(sse.eventos) and sse.eventos[0]["t"] == "snapshot" and sse.eventos[0]["disco"]["sentido"] == -1
+              and sse.eventos[0]["grados_paso"] == 15)
+        check("SSE: cabeceras text/event-stream", b"text/event-stream" in sse.cabecera)
+        disco = tmp / "disco.jpg"
+        disco.write_bytes(b"\xff\xd8\xff\xe0JFIF")
+        r = subprocess.run([sys.executable, str(AQUI / "halcon_falso.py"), "--puente", f"127.0.0.1:{pp}",
+                            "--imagenes", str(imagenes), "--disco", str(disco), "--piezas", "1"],
+                           capture_output=True, text=True, timeout=120)
+        check("halcon_falso termina una pieza", r.returncode == 0)
+        if r.returncode:
+            print(r.stdout[-500:], r.stderr[-800:])
+        time.sleep(0.8)
+        ev = list(sse.eventos)
+        tipos = [e["t"] for e in ev]
+        check("SSE: pieza_ini antes de las imágenes y pieza_fin al final",
+              "pieza_ini" in tipos and "pieza_fin" in tipos and tipos.index("pieza_ini") < tipos.index("imagen")
+              and max(i for i, t in enumerate(tipos) if t == "imagen") < tipos.index("pieza_fin"))
+        imgs = [e for e in ev if e["t"] == "imagen"]
+        check("SSE: 24 imágenes con url /img/...jpg y ángulos 0..345",
+              len(imgs) == 24 and all(e["url"].startswith("/img/") and e["url"].endswith(".jpg") for e in imgs)
+              and [e["angulo"] for e in imgs] == [15.0 * i for i in range(24)])
+        check("SSE: enlace HALCON a true", any(e["t"] == "enlace" and e["halcon"] for e in ev))
+        ejes = [e for e in ev if e["t"] == "ejes" and e["a"]]
+        check("SSE: ejes reales de 6 valores y se mueven", len(ejes) > 3 and all(len(e["a"]) == 6 for e in ejes)
+              and len({tuple(e["a"]) for e in ejes}) > 3)
+        check("SSE: fases con estado_g4", any(e["t"] == "fase" and e["estado_g4"] == 1 for e in ev))
+        fin = [e for e in ev if e["t"] == "pieza_fin"]
+        check("SSE: pieza_fin con disco_url, clase 0 y kpi", len(fin) == 1 and fin[0]["clase"] == 0
+              and fin[0]["disco_url"].endswith("_disco.jpg") and fin[0]["kpi"]["buenas"] == 1)
+        check("SSE: evento de la orden APILAR aceptada", any(e["t"] == "evento" and "APILAR" in e["texto"] for e in ev))
+
+        tarde = Sse(wp)
+        tarde.start()
+        time.sleep(0.5)
+        sn = tarde.eventos[0] if tarde.eventos else {}
+        check("cliente tardío: snapshot con la pieza (24 vistas y fin) y kpi",
+              sn.get("pieza") and len(sn["pieza"]["vistas"]) == 24 and sn["pieza"]["fin"] and sn["kpi"]["piezas"] == 1
+              and len(sn["ultimas"]) == 1)
+        check("cliente tardío: el robot figura vivo y con ejes", sn.get("enlace", {}).get("robot") and len(sn.get("ejes") or []) == 6)
+
+        s, tipo, cuerpo = get(wp, imgs[0]["url"])
+        check("/img sirve el JPEG", s == 200 and tipo == "image/jpeg" and len(cuerpo) > 1000)
+        s, tipo, cuerpo = get(wp, fin[0]["disco_url"])
+        check("/img sirve el disco", s == 200 and cuerpo.startswith(b"\xff\xd8"))
+        for ruta in ("/img/../puente_kvp.py", "/img/%2e%2e/hub.py", "/img/..%2fpuente_kvp.py", "/img/a.png",
+                     "/img/inexistente.jpg", "/img/", "/img//etc/passwd", "/img/..%5cpuente_kvp.py", "/img/x.jpg%00.png",
+                     "/../hub.py", "/%2e%2e/hub.py", "/..%2fhub.py", "/..%5chub.py", "//etc/passwd", "/vendor/",
+                     "/vendor/..%2f..%2fhub.py", "/hub.py", "/img/%E0%A4%A.jpg", "/img/CON.jpg", "/img/nul.jpg", "/img/C:x.jpg", "/NUL.html"):
+            s = get(wp, ruta)[0]
+            check(f"404 en {ruta}", s == 404)
+        check("POST no está permitido", get(wp, "/", "POST")[0] in (405, 501))
+        s, tipo, cuerpo = get(wp, "/api/estado")
+        api = json.loads(cuerpo)
+        check("/api/estado: JSON con kpi y suscriptores", s == 200 and api["kpi"]["piezas"] == 1 and api["suscriptores"] >= 2)
+        if (AQUI / "web" / "index.html").exists():
+            s, tipo, cuerpo = get(wp, "/")
+            check("/ sirve index.html", s == 200 and tipo.startswith("text/html") and b"<html" in cuerpo.lower())
+            s, tipo, _ = get(wp, "/kr16/kr16_2.urdf")
+            check("estático dentro de web/ (URDF)", s == 200 and tipo == "application/xml")
+
+        for c in (sse, tarde):
+            c.s.shutdown(socket.SHUT_RDWR)
+        time.sleep(3)
+        check("SSE: al cerrar los clientes se dan de baja", json.loads(get(wp, "/api/estado")[2])["suscriptores"] == 0)
+
+        muchos = [Sse(wp) for _ in range(22)]
+        for m in muchos:
+            m.start()
+        time.sleep(1.0)
+        check("más de 20 clientes SSE: el exceso recibe 503", any(b"503" in m.cabecera for m in muchos))
+        for m in muchos:
+            m.s.shutdown(socket.SHUT_RDWR)
+    finally:
+        for p in procs:
+            p.terminate()
+
+    pp2, kp2 = libre(), libre()
+    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp2)], stdout=subprocess.DEVNULL)]
+    time.sleep(0.5)
+    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp2),
+                                   "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp2), "--web-puerto", "0"], stdout=subprocess.DEVNULL))
+    time.sleep(0.8)
+    try:
+        s = socket.create_connection(("127.0.0.1", pp2), timeout=5)
+        f = s.makefile("rwb")
+        f.write(b'{"t":"hello","seq":1,"ts":"x","v":1}\n')
+        f.flush()
+        check("--web-puerto 0: el puente sigue contestando a HALCON", json.loads(f.readline())["ok"] is True)
+    finally:
+        for p in procs:
+            p.terminate()
+    print("RESULTADO:", "FALLOS " + str(len(fallos)) if fallos else "todo PASS")
+    sys.exit(1 if fallos else 0)
+
+
+if __name__ == "__main__":
+    main()

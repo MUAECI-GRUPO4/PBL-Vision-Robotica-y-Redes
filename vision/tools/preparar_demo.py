@@ -2,8 +2,9 @@
 """Prepara la carpeta de la demostración (para el pendrive, Windows, sin instalar nada).
 
 Uso: tools/preparar_demo.py DESTINO [--paquete ~/claude/entrega_prueba_robot]
-Copia el HALCON actual (hdevelop/*.hdev, config, modelos, imágenes de demostración), el puente, el Python
-portable y el KRL del paquete de la prueba con el robot, genera los .bat (CRLF) y los documentos.
+Copia el HALCON actual (hdevelop/*.hdev, config, modelos, imágenes de demostración), el puente de este repo
+(con su página web), el Python portable y el KRL del paquete de la prueba con el robot, genera los .bat (CRLF)
+y los documentos.
 Antes: tools/construir.sh. Borra y rehace DESTINO/halcon, DESTINO/documentos y los .bat.
 """
 import argparse
@@ -21,6 +22,7 @@ rem Demostracion completa: puente + HALCON con la camara real y el robot. No hay
 set "RAIZ=%~dp0"
 start "Puente HALCON-robot" "%RAIZ%puente.bat"
 timeout /t 4 /nobreak >nul
+start "" "http://localhost:8081"
 set "VISION_DIR=%RAIZ%halcon"
 set "VISION_CONFIG=%RAIZ%halcon\config\vision.json"
 """ + BUSCAR_HDEV + r"""start "" "%HDEV%" -run "%RAIZ%halcon\hdevelop\pbl_final_vision.hdev"
@@ -40,12 +42,19 @@ set "VISION_CONFIG=%~dp0halcon\config\vision_sin_camara.json"
     "0_autotest_comunicacion.bat": r"""@echo off
 rem Prueba el puente contra un robot falso (no necesita robot ni HALCON). Debe acabar con todo PASS.
 "%~dp0python\python.exe" "%~dp0puente\test_puente_g4.py"
+"%~dp0python\python.exe" "%~dp0puente\test_web.py"
 pause
 """,
     "4_probar_conexion_robot.bat": r"""@echo off
 rem Lee ESTADO_G4 del KRC4 a traves de KukaVarProxy. Debe imprimir un numero.
 call "%~dp0ip.bat"
 "%~dp0python\python.exe" "%~dp0puente\probar_kvp.py" %IP%
+pause
+""",
+    "5_probar_ejes.bat": r"""@echo off
+rem Lee $AXIS_ACT (los 6 ejes) del KRC4 a traves de KukaVarProxy. Debe imprimir 6 numeros en grados.
+call "%~dp0ip.bat"
+"%~dp0python\python.exe" "%~dp0puente\probar_ejes.py" %IP%
 pause
 """,
     "ip.bat": r"""@echo off
@@ -55,7 +64,7 @@ if exist "%~dp0ip_krc4.txt" (set /p IP=<"%~dp0ip_krc4.txt") else (set /p IP=IP d
     "puente.bat": r"""@echo off
 rem Puente HALCON - KukaVarProxy, modo G4PBL2 (sin variable de clase: apilar en standby). Dejar la ventana abierta.
 call "%~dp0ip.bat"
-"%~dp0python\python.exe" "%~dp0puente\puente_kvp.py" --modo g4pbl2 --kvp-host %IP% --var-clase ""
+"%~dp0python\python.exe" "%~dp0puente\puente_kvp.py" --modo g4pbl2 --kvp-host %IP% --var-clase "" --web-puerto 8081
 pause
 """,
 }
@@ -69,6 +78,11 @@ Requisito: HALCON 26.05 con licencia en el PC (hdevelop.exe).
 3_DEMO_analisis_imagenes.bat   Analisis de imagenes guardadas (clic izquierdo = siguiente, derecho = pieza nueva, central = salir).
 0_autotest_comunicacion.bat    Puente contra un robot falso: debe acabar con todo PASS.
 4_probar_conexion_robot.bat    Comprueba la conexion con el KRC4 (imprime ESTADO_G4).
+5_probar_ejes.bat              Lee los 6 ejes ($AXIS_ACT) del KRC4: es lo que mueve el robot 3D de la pagina.
+
+Pagina web del proceso (solo lectura): http://localhost:8081 (la abre 1_DEMO). Desde otro equipo o el movil de la misma red:
+http://<IP de este PC>:8081 (la ventana del puente la imprime). La primera vez Windows pregunta si permite python.exe en la
+red: aceptar en red privada. Muestra el robot 3D (modelo aproximado KR 16-2), las fotos de HALCON, el disco armandose y el estado.
 
 Resultados: halcon\\logs (registro), halcon\\imagenes (vistas y <pieza>_disco.jpg).
 Camara: halcon\\config\\vision.json (camara.modo gige; si no abre, ajustar camara.dispositivo).
@@ -113,9 +127,11 @@ def main():
     escribir_json(h / "config" / "vision_sin_camara.json", cfg, camara__modo="archivo", manual__imagenes="img_lab")
     escribir_json(h / "config" / "prueba_foto_fija.json", cfg, camara__modo="archivo", camara__fichero="img_real/captura_camexpert.png",
                   ejecucion__max_piezas=1, ejecucion__visualizar=0, manual__imagenes="")
-    for nombre in ("puente", "python", "krl"):
+    for nombre in ("python", "krl"):
         shutil.rmtree(dest / nombre, ignore_errors=True)
         shutil.copytree(paq / nombre, dest / nombre)
+    shutil.rmtree(dest / "puente", ignore_errors=True)
+    shutil.copytree(RAIZ / "puente", dest / "puente", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     docs = dest / "documentos"
     docs.mkdir()
     for origen, nombre in ((RAIZ / "guia_interna" / "guia_sistema.pdf", "guia_sistema.pdf"),

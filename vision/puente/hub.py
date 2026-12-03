@@ -1,0 +1,178 @@
+"""Estado compartido y reparto de eventos para la página web del puente (solo lectura).
+
+El puente llama a `desde_vcp` con cada mensaje de HALCON y su respuesta; `Telemetria` aporta los ejes y la fase del robot.
+Los navegadores se suscriben a una cola propia: si uno va lento se le descartan eventos viejos y nunca frena al puente.
+Contrato de eventos: docs/PROTOCOLO_VCP.md, sección 10.
+"""
+import queue
+import re
+import threading
+from collections import deque
+from datetime import datetime
+
+MAX_SUSCRIPTORES = 20
+FICHERO = re.compile(r"^[A-Za-z0-9_.-]+\.jpg$")
+FASES_G4 = {0: "LIBRE", 1: "EN_POSICION", 2: "MOVIENDO", 3: "APILANDO", 4: "APILANDO"}
+
+
+def ts():
+    return datetime.now().isoformat(timespec="milliseconds")
+
+
+def nombre_jpg(ruta):
+    """Solo el nombre del fichero (HALCON manda rutas de Windows o relativas); '' si no es un .jpg corriente."""
+    if not isinstance(ruta, str):
+        return ""
+    nombre = re.split(r"[\\/]", ruta)[-1]
+    return nombre if FICHERO.match(nombre) else ""
+
+
+def url_img(ruta):
+    nombre = nombre_jpg(ruta)
+    return f"/img/{nombre}" if nombre else ""
+
+
+class Hub:
+    def __init__(self, disco=None, grados_paso=15.0, max_eventos=200):
+        self.lock = threading.Lock()
+        self.subs = set()
+        self.enlace = {"halcon": False, "robot": False}
+        self.conexiones_halcon = 0
+        self.fase, self.ciclo, self.angulo, self.estado_g4 = "DESCONOCIDO", 0, 0.0, None
+        self.ejes = None
+        self.pieza = None
+        self.ultimas = deque(maxlen=20)
+        self.kpi = {"piezas": 0, "buenas": 0, "malas": 0, "ultimo_ms": 0}
+        self.eventos = deque(maxlen=max_eventos)
+        self.disco = disco
+        self.grados_paso = grados_paso
+
+    def _snapshot(self):
+        return {"t": "snapshot", "enlace": dict(self.enlace), "fase": self.fase, "ciclo": self.ciclo,
+                "angulo": self.angulo, "estado_g4": self.estado_g4, "ejes": self.ejes,
+                "pieza": None if self.pieza is None else {**self.pieza, "vistas": list(self.pieza["vistas"])},
+                "ultimas": list(self.ultimas), "kpi": dict(self.kpi), "eventos": list(self.eventos),
+                "disco": self.disco, "grados_paso": self.grados_paso}
+
+    def snapshot(self):
+        with self.lock:
+            return self._snapshot()
+
+    def suscribir(self):
+        """(cola, snapshot) tomados a la vez, para no perder ni repetir eventos; None si hay demasiados clientes."""
+        with self.lock:
+            if len(self.subs) >= MAX_SUSCRIPTORES:
+                return None
+            q = queue.Queue(maxsize=200)
+            self.subs.add(q)
+            return q, self._snapshot()
+
+    def suscriptores(self):
+        with self.lock:
+            return len(self.subs)
+
+    def baja(self, q):
+        with self.lock:
+            self.subs.discard(q)
+
+    def _publicar(self, ev):
+        for q in self.subs:
+            while True:
+                try:
+                    q.put_nowait(ev)
+                    break
+                except queue.Full:
+                    try:
+                        q.get_nowait()
+                    except queue.Empty:
+                        pass
+
+    def _evento(self, nivel, origen, texto, pieza=""):
+        ev = {"t": "evento", "nivel": nivel, "origen": origen, "texto": texto, "pieza": pieza, "ts": ts()}
+        self.eventos.append(ev)
+        self._publicar(ev)
+
+    def _cambiar_enlace(self, clave, valor):
+        if self.enlace[clave] != valor:
+            self.enlace[clave] = valor
+            self._publicar({"t": "enlace", **self.enlace})
+
+    def halcon(self, delta):
+        with self.lock:
+            self.conexiones_halcon = max(0, self.conexiones_halcon + delta)
+            self._cambiar_enlace("halcon", self.conexiones_halcon > 0)
+
+    def robot(self, vivo, ejes=None, estado_g4=None, fase=None):
+        """Lo que lee Telemetria. `ejes` None = no hay lectura de ejes (no cambia nada si `vivo` es False)."""
+        with self.lock:
+            self._cambiar_enlace("robot", vivo)
+            if not vivo:
+                return
+            if ejes != self.ejes:
+                self.ejes = ejes
+                self._publicar({"t": "ejes", "a": ejes, "ts": ts()})
+            if fase is not None and (fase != self.fase or estado_g4 != self.estado_g4):
+                self.fase, self.estado_g4 = fase, estado_g4
+                self._publicar({"t": "fase", "fase": fase, "ciclo": self.ciclo, "angulo": self.angulo,
+                                "estado_g4": estado_g4})
+
+    def desde_vcp(self, msg, resp):
+        """Traduce un mensaje de HALCON (y la respuesta del puente) a eventos web."""
+        t = msg.get("t")
+        with self.lock:
+            if t == "get_estado" and resp.get("t") == "estado":
+                self._estado(resp)
+            elif t == "pieza_ini":
+                self.pieza = {"pieza": msg.get("pieza", ""), "ciclo": msg.get("ciclo", 0), "vistas": [], "fin": None}
+                self._publicar({"t": "pieza_ini", "pieza": self.pieza["pieza"], "ciclo": self.pieza["ciclo"], "ts": ts()})
+            elif t == "imagen":
+                ev = {"t": "imagen", "pieza": msg.get("pieza", ""), "paso": msg.get("paso", 0),
+                      "angulo": msg.get("angulo", 0.0), "f00": msg.get("f00", 0.0), "f01": msg.get("f01", 0.0),
+                      "serie": msg.get("serie", ""), "coinc": msg.get("coinc", 0), "conf": msg.get("conf", 0.0),
+                      "ms": msg.get("ms", 0), "ancho": msg.get("ancho", 1280), "alto": msg.get("alto", 1024),
+                      "url": url_img(msg.get("fichero"))}
+                if self.pieza is None or self.pieza["pieza"] != ev["pieza"]:
+                    self.pieza = {"pieza": ev["pieza"], "ciclo": self.ciclo, "vistas": [], "fin": None}
+                if any(v["paso"] == ev["paso"] for v in self.pieza["vistas"]):
+                    return
+                self.pieza["vistas"].append(ev)
+                self._publicar(ev)
+            elif t == "pieza_fin":
+                self._pieza_fin(msg)
+            elif t == "evento":
+                self._evento(str(msg.get("nivel", "INFO")), str(msg.get("origen", "")), str(msg.get("texto", "")),
+                             str(msg.get("pieza", "")))
+            elif t == "cmd":
+                self._cmd(msg, resp)
+
+    def _estado(self, r):
+        if r.get("fase") == "DESCONOCIDO":
+            return
+        cambio = (r.get("fase"), r.get("ciclo"), r.get("angulo")) != (self.fase, self.ciclo, self.angulo)
+        self.fase, self.ciclo, self.angulo = r.get("fase", self.fase), r.get("ciclo", self.ciclo), r.get("angulo", self.angulo)
+        if cambio:
+            self._publicar({"t": "fase", "fase": self.fase, "ciclo": self.ciclo, "angulo": self.angulo,
+                            "estado_g4": self.estado_g4})
+
+    def _pieza_fin(self, msg):
+        if self.pieza is not None and self.pieza["pieza"] == msg.get("pieza", "") and self.pieza["fin"] is not None:
+            return
+        buena = msg.get("clase") == 0
+        self.kpi["piezas"] += 1
+        self.kpi["buenas" if buena else "malas"] += 1
+        self.kpi["ultimo_ms"] = msg.get("ms", 0)
+        ev = {"t": "pieza_fin", "pieza": msg.get("pieza", ""), "ciclo": msg.get("ciclo", 0), "clase": msg.get("clase"),
+              "clase_txt": msg.get("clase_txt", ""), "faltan": msg.get("faltan", ""), "serie": msg.get("serie", ""),
+              "conf": msg.get("conf", 0.0), "vistas": msg.get("vistas", 0), "giro_total": msg.get("giro_total", 0),
+              "ms": msg.get("ms", 0), "disco_url": url_img(msg.get("disco")), "kpi": dict(self.kpi)}
+        self.ultimas.append(ev)
+        if self.pieza is not None and self.pieza["pieza"] == ev["pieza"]:
+            self.pieza["fin"] = ev
+        self._publicar(ev)
+
+    def _cmd(self, msg, resp):
+        if resp.get("t") == "nak":
+            self._evento("WARN", "puente", f"orden {msg.get('cmd')} rechazada: {resp.get('motivo')}", msg.get("pieza", ""))
+        elif msg.get("cmd") == "APILAR":
+            self._evento("INFO", "puente", f"orden APILAR clase {msg.get('clase')} ({msg.get('clase_txt', '')}) aceptada",
+                         msg.get("pieza", ""))

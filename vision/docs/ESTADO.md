@@ -11,6 +11,15 @@ Proyecto: `~/claude/pbl_vision_final` (git local, rama `main`, sin remoto). Enun
   col -376, sentido -1, ya en `config/vision.json`); comprobación visual: `DISCO_VISTAS=... tests/run.sh t_disco`.
 - `imagenes.max` sube a 1000 (24 JPG por pieza).
 
+## 3/12: página web del puente (solo lectura)
+- `puente_kvp.py` sirve además `http://<IP>:8081` (`--web-puerto`, 0 = sin web; `--web-host` def. `0.0.0.0`): robot 3D en vivo,
+  cada foto de HALCON, tira de 24 vistas, disco armándose en el navegador y estado del ciclo. Contrato SSE: `docs/PROTOCOLO_VCP.md` §10.
+  Código: `puente/{hub,web,telemetria}.py`, frontend `puente/web/`. Pruebas: `puente/test_web.py` (todo PASS) y `puente/halcon_falso.py`
+  (manda una pieza completa con las 24 vistas del 26/11). Disco del navegador = `disco_montar` (diferencia media 2/255).
+- **El robot real es un KUKA KR 6/2** (placa de la célula 2); no hay URDF público: el modelo es un KR 16-2 (mismo alcance), rotulado «aproximado».
+- **Sin verificar en el laboratorio:** formato real de `$AXIS_ACT` por KukaVarProxy (`5_probar_ejes.bat`; si falla la página sigue sin ejes),
+  firewall de Windows (puerto 8081) y WebGL del PC. - Escena 3D de la célula modelada a mano desde las fotos (`web/escena.js`: jaula, cinta con 5 discos, torno, pirámide, estación PULIDORA/SOLDADURA, armarios, panel de luz con cámara, cajas OK/NOK; `web/piezas.js`: disco, pinza triple SCHUNK, motores e INALI del robot). Medidas y posiciones **estimadas a ojo**. La pieza va en la mano según `ESTADO_G4`, las cajas se llenan con `kpi.buenas/malas`. Sin plano real, y el almacén de carga/descarga no aparece en las fotos: no está modelado. Botón «Ampliar» y `?cam=x,y,z,tx,ty,tz` para el visor.
+
 ## Hecho y comprobado (todo en simulación)
 - Programa HDevelop `hdevelop/pbl_final_vision.hdev` (generado con `tools/construir.sh` desde `hdevelop/src/*.hdevsrc`).
 - Protocolo VCP/1 en `docs/PROTOCOLO_VCP.md`; simulador `sim/robot_sim.py`; defectos `tools/crear_defectos.py`.
