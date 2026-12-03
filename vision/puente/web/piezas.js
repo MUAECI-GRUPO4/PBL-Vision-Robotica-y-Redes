@@ -141,6 +141,7 @@ export function accesoriosRobot(THREE, robot) {
     g.add(caja(THREE, 0.2, 0.15, 0.09, negro, -0.2, 0, z));
     g.add(caja(THREE, 0.04, 0.152, 0.03, amarillo, -0.14, 0, z));
   }
+  for (const dy of [-0.06, 0.06]) g.add(caja(THREE, 0.03, 0.03, 0.2, mat(THREE, 0x8c9096, { metalness: 0.6 }), -0.2, dy, 0.35));
   const caja_inali = caja(THREE, 0.5, 0.3, 0.09, mat(THREE, 0xe4e2dc, { roughness: 0.5 }), -0.3, 0, 0.45);
   g.add(caja_inali);
   const cartel = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.12), new THREE.MeshBasicMaterial({ map: textoINALI(THREE) }));
