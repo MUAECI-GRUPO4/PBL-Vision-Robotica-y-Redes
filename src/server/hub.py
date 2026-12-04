@@ -50,6 +50,10 @@ class Hub:
         self.disco = disco
         self.grados_paso = grados_paso
         self.depurar = depurar
+        self.conductos = None
+
+    def estado_conductos(self):
+        return {"conductos": self.conductos.estado()} if self.conductos else {}
 
     def _snapshot(self):
         return {"t": "snapshot", "enlace": dict(self.enlace), "fase": self.fase, "ciclo": self.ciclo,

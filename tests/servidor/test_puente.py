@@ -8,11 +8,14 @@ import sys
 import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-procs = [subprocess.Popen([sys.executable, os.path.join(AQUI, "kvp_falso.py"), "--puerto", "7100", "--t-pick", "1.5",
+RAIZ = os.path.dirname(os.path.dirname(AQUI))
+SERVIDOR = os.path.join(RAIZ, "src", "server")
+SIMS = os.path.join(RAIZ, "src", "sims")
+procs = [subprocess.Popen([sys.executable, os.path.join(SIMS, "kvp_falso.py"), "--puerto", "7100", "--t-pick", "1.5",
                            "--t-giro", "0.6", "--t-apilar", "0.6"], stdout=subprocess.DEVNULL),
          ]
 time.sleep(0.5)
-procs.append(subprocess.Popen([sys.executable, os.path.join(AQUI, "puente_kvp.py"), "--puerto", "5700",
+procs.append(subprocess.Popen([sys.executable, SERVIDOR, "--puerto", "5700",
                                "--kvp-host", "127.0.0.1", "--kvp-puerto", "7100"], stdout=subprocess.DEVNULL))
 time.sleep(0.5)
 s = socket.create_connection(("127.0.0.1", 5700), timeout=5)

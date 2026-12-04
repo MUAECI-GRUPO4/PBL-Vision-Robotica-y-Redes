@@ -8,6 +8,9 @@ import time
 from pathlib import Path
 
 AQUI = str(Path(__file__).resolve().parent)
+RAIZ = Path(AQUI).parent.parent
+SERVIDOR = str(RAIZ / "src" / "server")
+SIMS = str(RAIZ / "src" / "sims")
 fallos = []
 
 
@@ -18,11 +21,11 @@ def check(nombre, cond):
 
 
 def sesion(extra_falso, puerto_kvp, puerto_puente, escenario):
-    procs = [subprocess.Popen([sys.executable, f"{AQUI}/kvp_falso.py", "--modo", "g4pbl2", "--puerto", str(puerto_kvp),
+    procs = [subprocess.Popen([sys.executable, f"{SIMS}/kvp_falso.py", "--modo", "g4pbl2", "--puerto", str(puerto_kvp),
                                "--t-pick", "1.6", "--t-giro", "0.4", "--t-apilar", "0.5", *extra_falso],
                               stdout=subprocess.DEVNULL)]
     time.sleep(0.5)
-    procs.append(subprocess.Popen([sys.executable, f"{AQUI}/puente_kvp.py", "--modo", "g4pbl2", "--puerto",
+    procs.append(subprocess.Popen([sys.executable, SERVIDOR, "--modo", "g4pbl2", "--puerto",
                                    str(puerto_puente), "--kvp-host", "127.0.0.1", "--kvp-puerto", str(puerto_kvp)],
                                   stdout=subprocess.DEVNULL))
     time.sleep(0.5)
@@ -87,7 +90,8 @@ def sin_cero(pet, espera):
           e["seq_hecho"] == aseq and e["ciclo"] == 2)
 
 
-import puente_kvp
+sys.path.insert(0, SERVIDOR)
+import vcp
 
 
 class Dic(dict):
@@ -97,7 +101,7 @@ class Dic(dict):
 
 for clase, valor in ((0, 3), (2, 4), (9, 4)):
     k = Dic(ESTADO_G4="1")
-    puente_kvp.PuenteG4(k, var_clase="").manejar({"t": "cmd", "seq": 1, "cmd": "APILAR", "clase": clase})
+    vcp.PuenteG4(k, var_clase="").manejar({"t": "cmd", "seq": 1, "cmd": "APILAR", "clase": clase})
     check(f"clase {clase} -> ESTADO_G4={valor}", k["ESTADO_G4"] == valor)
 
 sesion([], 7200, 5800, normal)

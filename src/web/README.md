@@ -1,6 +1,8 @@
 # Interfaz web de supervisión
 
-**Estado:** C0, solo estructura y diseño. Todavía no hay código.
+**Estado:** diseño de las pestañas previstas. **La web ya existe y se sirve desde el servidor intermedio** (`src/server/web.py`, `hub.py` y `web/`, ver `src/server/README.md`): robot 3D, fotos, disco y estado. Esta carpeta conserva solo el diseño; no hay `interfaz/` ni `__main__.py` aparte.
+
+Respuesta a la pregunta abierta 1: la web corre **dentro del proceso** del servidor intermedio y lee directamente su estado (`hub.py`).
 
 Muestra en el navegador lo que pasa en el sistema: estado de los conductos, piezas clasificadas, estado del robot y errores. Es **solo de lectura**: desde la web no se envían órdenes al robot. Toma los datos del servidor intermedio, que es el único que ve los dos conductos.
 

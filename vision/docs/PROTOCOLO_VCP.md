@@ -151,19 +151,19 @@ El robot solo ejecuta cuando `V_CMD_SEQ` cambia respecto a la copia que guardó.
 | `V_CMD_SEQ` | INT | visión → robot | identificador de orden; **se escribe el último** |
 | `V_LATIDO` | INT | robot → visión | contador que el robot sube cada ≤ 0,5 s mientras corre su programa; el puente lo usa para calcular `edad_ms` (si no cambia, el dato envejece y la fase pasa a `DESCONOCIDO`) |
 
-Implementación mínima de prueba: `puente/` (`puente_kvp.py`, sin TLS ni servidor central) y `puente/G4_VISION.src` (lado KRL).
+Implementación: servidor intermedio `src/server` (`vcp.py`, sin TLS todavía) y `vision/robot/G4_VISION.src` (lado KRL).
 
-## 10. Página web del puente (solo lectura)
+## 10. Página web del servidor (solo lectura)
 
-`puente_kvp.py` publica además una página informativa del proceso (no forma parte de VCP/1: no cambia ningún mensaje de §3
+El servidor intermedio (`src/server`) publica además una página informativa del proceso (no forma parte de VCP/1: no cambia ningún mensaje de §3
 ni lo que ve HALCON o el robot). Es **solo lectura**: no hay ninguna ruta que ordene nada al robot.
 
-Argumentos: `--web-puerto` (def. 8081; 0 = sin web), `--web-host` (def. `0.0.0.0`), `--imagenes` (def. `../halcon/imagenes`),
-`--config` (def. `../halcon/config/vision.json`, solo para leer `disco.*` y `vision.paso_grados`).
+Argumentos: `--web-puerto` (def. 8081; 0 = sin web), `--web-host` (def. `0.0.0.0`), `--imagenes` (def. `halcon/imagenes`),
+`--config` (def. `halcon/config/vision.json`, solo para leer `disco.*` y `vision.paso_grados`).
 
 | Ruta | Respuesta |
 |---|---|
-| `/` y ficheros de `puente/web/` | La página (HTML, JS, CSS, modelo 3D). Sin listado de directorios. |
+| `/` y ficheros de `src/server/web/` | La página (HTML, JS, CSS, modelo 3D). Sin listado de directorios. |
 | `/events` | Server-Sent Events: un `snapshot` y después eventos. Un comentario `: ka` cada 15 s. |
 | `/img/<nombre>.jpg` | JPEG de la carpeta de imágenes (`^[A-Za-z0-9_.-]+\.jpg$`); nunca una ruta sacada de un mensaje. |
 | `/api/estado` | El mismo `snapshot` en JSON, para depurar. |

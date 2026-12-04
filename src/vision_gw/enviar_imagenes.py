@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Se ejecuta en el PC de HALCON: manda cada JPEG nuevo de la carpeta de imagenes al puente del portatil por el puerto 5600.
+"""Se ejecuta en el PC de HALCON: manda cada JPEG nuevo de la carpeta de imagenes al servidor del portatil por el puerto 5600.
+Independiente del resto del codigo (solo biblioteca estandar); sirve tambien para la futura pasarela de vision.
 
 Conexion saliente del PC (la misma direccion y puerto que ya usa HALCON), asi que no hace falta abrir nada en el cortafuegos del PC.
-Uso: python enviar_imagenes.py --destino IP_PORTATIL[:5600] [--carpeta ../halcon/imagenes]
+Uso: python src/vision_gw/enviar_imagenes.py --destino IP_PORTATIL[:5600] [--carpeta halcon/imagenes]
 """
 import argparse
 import base64
 import json
+import re
 import socket
 import sys
 import time
 from pathlib import Path
 
-from hub import FICHERO
-from web import RESERVADOS
-
+FICHERO = re.compile(r"^[A-Za-z0-9_.-]+\.jpg$")
+RESERVADOS = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 AQUI = Path(__file__).resolve().parent
+RAIZ = AQUI.parent.parent
 MAX_IMG = 8 * 1024 * 1024
 
 
@@ -23,7 +25,7 @@ def main():
     sys.stdout.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--destino", required=True)
-    p.add_argument("--carpeta", default=str(AQUI.parent / "halcon" / "imagenes"))
+    p.add_argument("--carpeta", default=str(RAIZ / "halcon" / "imagenes"))
     p.add_argument("--solo-nuevas", action="store_true", help="ignora las imagenes que ya hay al arrancar (def.: manda las de los ultimos 10 min)")
     a = p.parse_args()
     host, _, puerto = a.destino.partition(":")

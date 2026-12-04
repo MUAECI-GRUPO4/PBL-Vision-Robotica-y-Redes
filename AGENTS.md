@@ -3,8 +3,8 @@
 Contexto compartido para cualquier asistente de IA (y para las personas). Si eres una IA: léelo entero (es corto) antes de tocar nada.
 
 ## Qué es este repo
-- **Redes (`src/`, `docs/`)**: comunicación segura cámara–robot con OCR. Pasarela-V y pasarela-R (clientes TLS), servidor intermedio, web de supervisión. Contrato: `docs/contratos.md`.
-- **Visión (`vision/`)**: programa HALCON (`vision/hdevelop`), puente HALCON↔KRC4 con web 3D de la celda (`vision/puente`), simuladores y tests, `vision/tools/preparar_demo.py` (genera la demo del pendrive).
+- **Redes (`src/`, `docs/`)**: comunicación segura cámara–robot con OCR. Pasarela-V y pasarela-R (clientes TLS) y el **servidor intermedio** (`src/server`, un solo proceso: traduce VCP/1 a KukaVarProxy, sirve la web y abre los conductos de Redes). Contrato: `docs/contratos.md`.
+- **Visión (`vision/`)**: programa HALCON (`vision/hdevelop`), KRL del robot (`vision/robot`), simuladores, `vision/tools/preparar_demo.py` (genera la demo del pendrive).
 
 ## Reglas duras
 1. Español en todo lo que escribas; identificadores, rutas y errores literales.
@@ -26,11 +26,11 @@ Contexto compartido para cualquier asistente de IA (y para las personas). Si ere
 | Siglas | `contexto/comun/glosario.md` |
 | Al terminar cualquier tarea | `contexto/comun/cierre.md` (o `/cierre` en Claude Code) |
 | Retomar el trabajo de otra persona | `contexto/bitacora/` (las notas más recientes) |
-| Pasarelas, servidor, TLS, web de Redes | `docs/contratos.md`, `src/pki/README.md` |
-| Robot, HALCON, puente, web 3D | `vision/docs/ESTADO.md`, `vision/docs/PROTOCOLO_VCP.md`, `vision/docs/HALLAZGOS.md` |
+| Pasarelas, servidor, TLS, web | `docs/contratos.md`, `src/server/README.md`, `src/pki/README.md` |
+| Robot, HALCON, web 3D | `vision/docs/ESTADO.md`, `vision/docs/PROTOCOLO_VCP.md`, `vision/docs/HALLAZGOS.md` |
 
 ## Comandos útiles
-- Tests del puente y la web: `python3 vision/puente/test_puente_g4.py` y `python3 vision/puente/test_web.py` (usan un robot falso, sin hardware).
+- Servidor intermedio: `python3 src/server --kvp-host <IP> --modo g4pbl2` (ver `src/server/README.md`). Tests: `python3 tests/servidor/test_puente_g4.py`, `test_puente.py` y `test_web.py` (robot falso, sin hardware).
 - Programa HALCON: `vision/tools/construir.sh`; pruebas `python3 vision/tests/e2e.py normal`.
 - Demo del pendrive: `python3 vision/tools/preparar_demo.py <carpeta destino>`; después `sync` y expulsar antes de sacar el pendrive.
 - Puntos del KRL a ejes y escena: `python3 vision/tools/krl_a_puntos.py <fichero .dat>`.

@@ -23,7 +23,7 @@ Una pieza completa, de principio a fin, con las tres partes reales y nada m\'as:
 \begin{center}
 \begin{tikzpicture}[box/.style={draw,rounded corners,minimum height=11mm,minimum width=28mm,align=center,font=\small},arr/.style={<->,thick}]
 \node[box] (h) {programa\\HALCON};
-\node[box,right=34mm of h,fill=black!8] (p) {servidor intermedio\\\kv{puente\_kvp.py}};
+\node[box,right=34mm of h,fill=black!8] (p) {servidor intermedio\\\kv{src/server}};
 \node[box,right=34mm of p,fill=orange!25] (r) {KukaVarProxy\\+ \textbf{tu KRL}};
 \draw[arr] (h)--node[above,font=\scriptsize]{VCP/1, TCP local}node[below,font=\scriptsize]{127.0.0.1:5600}(p);
 \draw[arr] (p)--node[above,font=\scriptsize]{variables KRL}node[below,font=\scriptsize]{IP:7000}(r);
@@ -88,8 +88,7 @@ Declara las variables en \kv{\$config.dat} (grupo \emph{Experto}). Selecciona y 
 \subsection{Paso 2: servidor intermedio contra el robot}
 En el PC de HALCON, con la IP del controlador (a confirmar; KukaVarProxy tiene que estar arrancado y escuchar en el puerto 7000):
 \begin{lstlisting}[language={},basicstyle=\ttfamily\footnotesize]
-cd puente
-python3 puente_kvp.py --kvp-host <IP_DEL_KRC4>
+python3 src/server --kvp-host <IP_DEL_KRC4>
 \end{lstlisting}
 El servidor imprime cada mensaje que entra (\kv{<<}) y sale (\kv{>>}). Si \kv{V\_LATIDO} no se puede leer, el servidor dar\'a la fase como \kv{DESCONOCIDO}; es la se\~nal de que algo falla en la conexi\'on con KVP, no en HALCON.
 \subsection{Paso 3: HALCON completo}

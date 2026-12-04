@@ -5,7 +5,7 @@
 | **KRC4** | Controlador del robot KUKA (robot real: KR 6/2). |
 | **KVP / KukaVarProxy** | Servidor del KRC4 (puerto 7000) para leer y escribir variables del sistema (`$AXIS_ACT`, `ESTADO_G4`…). Solo variables: no se usan las funciones de control de programas. |
 | **VCP/1** | Protocolo del proyecto de Visión: HALCON ↔ puente, una línea JSON por mensaje, TCP 5600. Ver `vision/docs/PROTOCOLO_VCP.md`. |
-| **Puente** | `vision/puente/puente_kvp.py`: traduce VCP/1 a variables del KRC4 y sirve la web de solo lectura (puerto 8081). |
+| **Servidor intermedio / puente** | `src/server` (PBL 1): un solo proceso que traduce VCP/1 a variables del KRC4, sirve la web de solo lectura (puerto 8081) y abre los conductos de las pasarelas. Antes `vision/puente/puente_kvp.py`. |
 | **ESTADO_G4** | Variable del KRC4 (`$CONFIG.DAT`) que coordina robot y cámara: 0 libre, 1 pieza presentada, 2 girar un paso, 3 pieza buena, 4 pieza mala. La cámara solo escribe 2, 3 y 4 y solo mientras vale 1; el robot solo escribe 0 y 1. |
 | **HALCON / HDevelop** | Software de visión (MVTec) y su entorno; el programa está en `vision/hdevelop/`. |
 | **Pasarela-V / pasarela-R** | Clientes TLS de las dos zonas: visión y robot. El servidor intermedio escucha. |

@@ -2,7 +2,7 @@
 """Lee los puntos enseñados del KRL (.dat) y calcula los ejes de cada uno con la cinemática del modelo 3D.
 
 Uso: tools/krl_a_puntos.py [G4PBL2_Reviewed.dat]
-Salida: puente/puntos_krl.json (robot falso: ejes de cada punto y de cada nivel de las pilas) y puente/web/puntos_krl.js
+Salida: src/sims/puntos_krl.json (robot falso: ejes de cada punto y de cada nivel de las pilas) y src/server/web/puntos_krl.js
 (escena 3D: brida, eje de la herramienta y punta de la pinza en el mundo de la escena), para que todo salga de los mismos puntos.
 Puntos E6POS en mm y grados en $ROBROOT, TOOL_NO 1 = brida ($TOOL nulo en el KRC4 real).
 """
@@ -40,7 +40,7 @@ def semillas():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dat", nargs="?", default=str(Path.home() / "Downloads" / "G4PBL2_Reviewed" / "G4PBL2_Reviewed.dat"))
-    ap.add_argument("-o", "--salida", default=str(RAIZ / "puente" / "puntos_krl.json"))
+    ap.add_argument("-o", "--salida", default=str(RAIZ.parent / "src" / "sims" / "puntos_krl.json"))
     a = ap.parse_args()
     puntos = leer_dat(a.dat)
     sal = {"origen": Path(a.dat).name, "tcp": "brida (Tool[1] nulo)", "paso_pila_mm": 40.0, "home_ejes": HOME_EJES, "puntos": {}}
@@ -87,7 +87,7 @@ def main():
         eje_m = [-eje[1], eje[0], eje[2]]
         mundo[nombre] = {"brida": [round(v, 4) for v in brida], "eje": [round(v, 4) for v in eje_m],
                          "punta": [round(brida[i] + PUNTA * eje_m[i], 4) for i in range(3)]}
-    js = RAIZ / "puente" / "web" / "puntos_krl.js"
+    js = RAIZ.parent / "src" / "server" / "web" / "puntos_krl.js"
     js.write_text("// generado por tools/krl_a_puntos.py desde " + sal["origen"] + ": no editar a mano\n"
                   "// mundo de la escena = (-Y_KUKA, X_KUKA, Z) en metros; punta = brida + 0.257 m por el eje Z de la herramienta\n"
                   "export const PUNTOS = " + json.dumps(mundo, indent=1) + ";\nexport const PASO_PILA = " + str(PASO / 1000) + ";\n", encoding="utf-8")

@@ -9,3 +9,6 @@ Formato: `AAAA-MM-DD · decisión · motivo · quién`.
 - 2026-12-03 · Escena 3D alineada con los puntos enseñados del KRL (`vision/tools/krl_a_puntos.py`) · una sola fuente para robot falso y escena · godzilin.
 - 2026-12-03 · Imágenes de HALCON remoto por el mismo puerto 5600 (`img_push`) en vez del 8082 · el cortafuegos del PC descarta entradas · godzilin.
 - 2026-12-03 · Puente y web en el portátil, HALCON en el PC (`--halcon-ip`, `--recibir-imagenes`) · la demo del laboratorio · godzilin.
+- 2026-12-04 · Servidor intermedio unificado en `src/server` (puente HALCON–KRC4 + web + conductos de Redes en un proceso); `vision/puente/` desaparece · una sola pieza que defender y que Redes pueda ampliar con TLS y pasarelas · godzilin.
+- 2026-12-04 · Se elimina la vía de imágenes por el 8082 (`servidor_imagenes.py`, `--imagenes-url`) · `img_push` por el 5600 hace lo mismo sin abrir puertos · godzilin.
+- 2026-12-04 · Módulos del servidor con imports planos y `python3 src/server` (no `-m`) · funciona igual con el Python embebido de Windows · godzilin.

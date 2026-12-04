@@ -2,8 +2,7 @@
 """Prepara la carpeta de la demostración (para el pendrive, Windows, sin instalar nada).
 
 Uso: tools/preparar_demo.py DESTINO [--paquete ~/claude/entrega_prueba_robot]
-Copia el HALCON actual (hdevelop/*.hdev, config, modelos, imágenes de demostración), el puente de este repo
-(con su página web), el Python portable y el KRL del paquete de la prueba con el robot, genera los .bat (CRLF)
+Copia el HALCON actual (hdevelop/*.hdev, config, modelos, imágenes de demostración), el servidor intermedio de este repo (src/server, con su página web), el Python portable y el KRL del paquete de la prueba con el robot, genera los .bat (CRLF)
 y los documentos.
 Antes: tools/construir.sh. Borra y rehace DESTINO/halcon, DESTINO/documentos y los .bat.
 """
@@ -13,6 +12,7 @@ import shutil
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
+REPO = RAIZ.parent
 BUSCAR_HDEV = r"""set "HDEV=hdevelop.exe"
 if defined HALCONROOT if exist "%HALCONROOT%\bin\%HALCONARCH%\hdevelop.exe" set "HDEV=%HALCONROOT%\bin\%HALCONARCH%\hdevelop.exe"
 """
@@ -20,7 +20,7 @@ BATS = {
     "1_DEMO_robot_y_camara.bat": r"""@echo off
 rem Demostracion completa: puente + HALCON con la camara real y el robot. No hay que pulsar nada mas.
 set "RAIZ=%~dp0"
-start "Puente HALCON-robot" "%RAIZ%puente.bat"
+start "Servidor HALCON-robot" "%RAIZ%puente.bat"
 timeout /t 4 /nobreak >nul
 start "" "http://localhost:8081"
 set "VISION_DIR=%RAIZ%halcon"
@@ -40,22 +40,22 @@ set "VISION_CONFIG=%~dp0halcon\config\vision_sin_camara.json"
 """ + BUSCAR_HDEV + r"""start "" "%HDEV%" -run "%~dp0halcon\hdevelop\prueba_manual.hdev"
 """,
     "0_autotest_comunicacion.bat": r"""@echo off
-rem Prueba el puente contra un robot falso (no necesita robot ni HALCON). Debe acabar con todo PASS.
-"%~dp0python\python.exe" "%~dp0puente\test_puente_g4.py"
-"%~dp0python\python.exe" "%~dp0puente\test_web.py"
+rem Prueba el servidor contra un robot falso (no necesita robot ni HALCON). Debe acabar con todo PASS.
+"%~dp0python\python.exe" "%~dp0tests\servidor\test_puente_g4.py"
+"%~dp0python\python.exe" "%~dp0tests\servidor\test_web.py"
 pause
 """,
     "4_probar_conexion_robot.bat": r"""@echo off
 rem Lee ESTADO_G4 del KRC4 a traves de KukaVarProxy. Debe imprimir un numero.
 call "%~dp0ip.bat"
-"%~dp0python\python.exe" "%~dp0puente\probar_kvp.py" %IP%
+"%~dp0python\python.exe" "%~dp0src\server\probar_kvp.py" %IP%
 pause
 """,
     "5_probar_ejes.bat": r"""@echo off
 rem Lee $AXIS_ACT (los 6 ejes) del KRC4 a traves de KukaVarProxy. Debe imprimir 6 numeros en grados.
 call "%~dp0ip.bat"
 if not exist "%~dp0logs" mkdir "%~dp0logs"
-"%~dp0python\python.exe" "%~dp0puente\probar_ejes.py" %IP% > "%~dp0logs\probar_ejes.txt" 2>&1
+"%~dp0python\python.exe" "%~dp0src\server\probar_ejes.py" %IP% > "%~dp0logs\probar_ejes.txt" 2>&1
 type "%~dp0logs\probar_ejes.txt"
 pause
 """,
@@ -64,7 +64,7 @@ rem HALCON en ESTE PC; el puente y la pagina web estan en el portatil (alli: too
 rem Hace falta ip_portatil.txt (una linea con la IP del portatil) o la pregunta. Arranca antes el puente en el portatil.
 set "RAIZ=%~dp0"
 if exist "%RAIZ%ip_portatil.txt" (set /p IPP=<"%RAIZ%ip_portatil.txt") else (set /p IPP=IP del portatil: )
-start "Imagenes al portatil" "%RAIZ%python\python.exe" "%RAIZ%puente\enviar_imagenes.py" --destino %IPP%:5600 --carpeta "%RAIZ%halcon\imagenes"
+start "Imagenes al portatil" "%RAIZ%python\python.exe" "%RAIZ%src\vision_gw\enviar_imagenes.py" --destino %IPP%:5600 --carpeta "%RAIZ%halcon\imagenes"
 powershell -NoProfile -Command "$p='%RAIZ%halcon\config\'; $t=[IO.File]::ReadAllText($p+'vision.json') -replace '127\.0\.0\.1','%IPP%'; [IO.File]::WriteAllText($p+'vision_remoto.json',$t,(New-Object Text.UTF8Encoding $false))"
 set "VISION_DIR=%RAIZ%halcon"
 set "VISION_CONFIG=%RAIZ%halcon\config\vision_remoto.json"
@@ -75,9 +75,9 @@ rem Fija IP: la de ip_krc4.txt (una linea) o, si no existe el fichero, la pregun
 if exist "%~dp0ip_krc4.txt" (set /p IP=<"%~dp0ip_krc4.txt") else (set /p IP=IP del KRC4: )
 """,
     "puente.bat": r"""@echo off
-rem Puente HALCON - KukaVarProxy, modo G4PBL2 (sin variable de clase: apilar en standby). Dejar la ventana abierta.
+rem Servidor intermedio HALCON - KukaVarProxy + pagina web, modo G4PBL2 (sin variable de clase: apilar en standby). Dejar la ventana abierta.
 call "%~dp0ip.bat"
-"%~dp0python\python.exe" "%~dp0puente\puente_kvp.py" --modo g4pbl2 --kvp-host %IP% --var-clase "" --web-puerto 8081 --depurar --log-dir "%~dp0logs"
+"%~dp0python\python.exe" "%~dp0src\server" --modo g4pbl2 --kvp-host %IP% --var-clase "" --web-puerto 8081 --depurar --log-dir "%~dp0logs"
 pause
 """,
 }
@@ -101,7 +101,7 @@ Pagina web del proceso (solo lectura): http://localhost:8081 (la abre 1_DEMO). D
 http://<IP de este PC>:8081 (la ventana del puente la imprime). La primera vez Windows pregunta si permite python.exe en la
 red: aceptar en red privada. Muestra el robot 3D (modelo aproximado KR 16-2), las fotos de HALCON, el disco armandose y el estado.
 
-REGISTROS TEMPORALES DE PRUEBA (para analizar y mejorar): logs\\puente_<fecha>.log (el puente los escribe solo: KVP crudo,
+REGISTROS TEMPORALES DE PRUEBA (para analizar y mejorar): logs\\puente_<fecha>.log (el servidor los escribe solo: KVP crudo,
 latencias, mensajes de HALCON, peticiones web y errores del navegador) y logs\\probar_ejes.txt. Tras la prueba, llevar la
 carpeta logs\\ y halcon\\logs.
 
@@ -152,7 +152,11 @@ def main():
         shutil.rmtree(dest / nombre, ignore_errors=True)
         shutil.copytree(paq / nombre, dest / nombre)
     shutil.rmtree(dest / "puente", ignore_errors=True)
-    shutil.copytree(RAIZ / "puente", dest / "puente", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.rmtree(dest / "src", ignore_errors=True)
+    shutil.rmtree(dest / "tests", ignore_errors=True)
+    for sub in ("server", "sims", "vision_gw"):
+        shutil.copytree(REPO / "src" / sub, dest / "src" / sub, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "README.md"))
+    shutil.copytree(REPO / "tests" / "servidor", dest / "tests" / "servidor", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     docs = dest / "documentos"
     docs.mkdir()
     for origen, nombre in ((RAIZ / "guia_interna" / "guia_sistema.pdf", "guia_sistema.pdf"),

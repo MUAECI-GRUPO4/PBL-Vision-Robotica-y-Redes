@@ -5,7 +5,7 @@ Sirve para probar y enseñar la página web sin HALCON ni cámara. Hace de HALCO
 `<pieza>_<paso>.jpg` en la carpeta de imágenes (la misma que el puente sirve en /img), espera al robot (o a kvp_falso.py)
 y manda hello, pieza_ini, imagen, cmd ROTAR, cmd APILAR y pieza_fin.
 
-Uso: python3 halcon_falso.py --imagenes DIR [--piezas 2] [--vistas DIR --prefijo 20261126-164154-001] [--disco FICHERO.jpg]
+Uso: python3 src/sims/halcon_falso.py --imagenes DIR [--piezas 2] [--vistas DIR --prefijo 20261126-164154-001] [--disco FICHERO.jpg]
 Con el puente en modo g4pbl2 contra kvp_falso.py --modo g4pbl2.
 """
 import argparse
@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+RAIZ = AQUI.parent.parent
 VISTAS = 24
 
 
@@ -90,8 +91,8 @@ def main():
     p.add_argument("--pausa", type=float, default=0.0, help="segundos extra entre vistas")
     a = p.parse_args()
     if a.vistas is None:
-        repo = AQUI.parent / "img_lab_2611" / "imagenes"
-        a.vistas, a.prefijo = (str(repo), a.prefijo or "20261126-164154-001") if repo.exists() else (str(AQUI.parent / "halcon" / "demo_vistas"), a.prefijo or "vista")
+        repo = RAIZ / "vision" / "img_lab_2611" / "imagenes"
+        a.vistas, a.prefijo = (str(repo), a.prefijo or "20261126-164154-001") if repo.exists() else (str(RAIZ / "halcon" / "demo_vistas"), a.prefijo or "vista")
     a.prefijo = a.prefijo or "20261126-164154-001"
     host, puerto = a.puente.rsplit(":", 1)
     enl = Enlace(host, int(puerto))

@@ -9,7 +9,6 @@ import select
 import socket
 import threading
 import time
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -77,14 +76,12 @@ class Manejador(BaseHTTPRequestHandler):
             if ruta == "/events":
                 return self.eventos()
             if ruta == "/api/estado":
-                return self.responder(200, "application/json", json.dumps({**self.server.hub.snapshot(), "suscriptores": self.server.hub.suscriptores()}).encode("utf-8"))
+                return self.responder(200, "application/json", json.dumps({**self.server.hub.snapshot(), "suscriptores": self.server.hub.suscriptores(), **self.server.hub.estado_conductos()}).encode("utf-8"))
             if ruta.startswith("/img/"):
                 nombre = ruta[5:]
                 if not FICHERO.match(nombre):
                     return self.error(404, "no encontrado")
-                if self.server.imagenes_url and not (self.server.imagenes / nombre).is_file():
-                    self.traer(nombre)
-                elif self.server.esperar_imagen:
+                if self.server.esperar_imagen:
                     for _ in range(40):
                         if (self.server.imagenes / nombre).is_file():
                             break
@@ -95,20 +92,6 @@ class Manejador(BaseHTTPRequestHandler):
             self.fichero(self.server.raiz, ruta.lstrip("/"), "no-cache")
         except (OSError, ValueError):
             pass
-
-    def traer(self, nombre):
-        """Puente en otro equipo que HALCON: pide el JPEG al servidor de imágenes del PC y lo guarda en la carpeta local."""
-        try:
-            with urllib.request.urlopen(self.server.imagenes_url.rstrip("/") + "/" + nombre, timeout=3) as r:
-                datos = r.read(MAX_IMG + 1)
-            if len(datos) > MAX_IMG or not datos.startswith(b"\xff\xd8"):
-                return
-            self.server.imagenes.mkdir(parents=True, exist_ok=True)
-            tmp = self.server.imagenes / f"{nombre}.{threading.get_ident()}.part"
-            tmp.write_bytes(datos)
-            os.replace(tmp, self.server.imagenes / nombre)
-        except (OSError, ValueError) as e:
-            depuracion.reg("web", f"imagen remota {nombre}: {e}")
 
     def cliente_cerrado(self):
         """True si el navegador ya cerró (el cliente no manda nada más después de la petición)."""
@@ -155,10 +138,9 @@ class WebServidor(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, direccion, hub, raiz, imagenes, imagenes_url=None, esperar_imagen=False):
+    def __init__(self, direccion, hub, raiz, imagenes, esperar_imagen=False):
         super().__init__(direccion, Manejador)
         self.hub = hub
-        self.imagenes_url = imagenes_url
         self.esperar_imagen = esperar_imagen
         self.depurar = depuracion.activo()
         self.posts = 0
@@ -166,10 +148,10 @@ class WebServidor(ThreadingHTTPServer):
         self.imagenes = Path(imagenes).resolve()
 
 
-def arrancar(host, puerto, hub, raiz, imagenes, imagenes_url=None, esperar_imagen=False):
+def arrancar(host, puerto, hub, raiz, imagenes, esperar_imagen=False):
     """Arranca la web en un hilo. Devuelve el servidor, o None (y el motivo) si el puerto no está libre."""
     try:
-        srv = WebServidor((host, puerto), hub, raiz, imagenes, imagenes_url, esperar_imagen)
+        srv = WebServidor((host, puerto), hub, raiz, imagenes, esperar_imagen)
     except OSError as e:
         return None, str(e)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

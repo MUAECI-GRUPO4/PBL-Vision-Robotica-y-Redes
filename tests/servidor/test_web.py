@@ -12,6 +12,10 @@ import time
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+RAIZ = AQUI.parent.parent
+SERVIDOR = RAIZ / "src" / "server"
+SIMS = RAIZ / "src" / "sims"
+VGW = RAIZ / "src" / "vision_gw"
 fallos = []
 
 
@@ -64,10 +68,10 @@ def main():
     imagenes = tmp / "imagenes"
     cfg = tmp / "vision.json"
     cfg.write_text(json.dumps({"disco": {"eje_fila": 648, "eje_col": -376, "sentido": -1}, "vision": {"paso_grados": 15}}))
-    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp),
+    procs = [subprocess.Popen([sys.executable, str(SIMS / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp),
                                "--t-pick", "0.5", "--t-giro", "0.1", "--t-apilar", "0.3"], stdout=subprocess.DEVNULL)]
     time.sleep(0.5)
-    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp),
+    procs.append(subprocess.Popen([sys.executable, str(SERVIDOR), "--modo", "g4pbl2", "--puerto", str(pp),
                                    "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp), "--web-puerto", str(wp),
                                    "--web-host", "127.0.0.1", "--imagenes", str(imagenes), "--config", str(cfg)],
                                   stdout=subprocess.DEVNULL))
@@ -82,8 +86,12 @@ def main():
         check("SSE: cabeceras text/event-stream", b"text/event-stream" in sse.cabecera)
         disco = tmp / "disco.jpg"
         disco.write_bytes(b"\xff\xd8\xff\xe0JFIF")
-        r = subprocess.run([sys.executable, str(AQUI / "halcon_falso.py"), "--puente", f"127.0.0.1:{pp}",
-                            "--imagenes", str(imagenes), "--disco", str(disco), "--piezas", "1"],
+        vistas = tmp / "vistas"
+        vistas.mkdir()
+        for k in range(24):
+            (vistas / f"t_{k:02d}.jpg").write_bytes(b"\xff\xd8\xff\xe0JFIF" + bytes([k]) * 2000)
+        r = subprocess.run([sys.executable, str(SIMS / "halcon_falso.py"), "--puente", f"127.0.0.1:{pp}",
+                            "--imagenes", str(imagenes), "--vistas", str(vistas), "--prefijo", "t", "--disco", str(disco), "--piezas", "1"],
                            capture_output=True, text=True, timeout=120)
         check("halcon_falso termina una pieza", r.returncode == 0)
         if r.returncode:
@@ -122,8 +130,8 @@ def main():
         check("/img sirve el JPEG", s == 200 and tipo == "image/jpeg" and len(cuerpo) > 1000)
         s, tipo, cuerpo = get(wp, fin[0]["disco_url"])
         check("/img sirve el disco", s == 200 and cuerpo.startswith(b"\xff\xd8"))
-        for ruta in ("/img/../puente_kvp.py", "/img/%2e%2e/hub.py", "/img/..%2fpuente_kvp.py", "/img/a.png",
-                     "/img/inexistente.jpg", "/img/", "/img//etc/passwd", "/img/..%5cpuente_kvp.py", "/img/x.jpg%00.png",
+        for ruta in ("/img/../vcp.py", "/img/%2e%2e/hub.py", "/img/..%2fvcp.py", "/img/a.png",
+                     "/img/inexistente.jpg", "/img/", "/img//etc/passwd", "/img/..%5cvcp.py", "/img/x.jpg%00.png",
                      "/../hub.py", "/%2e%2e/hub.py", "/..%2fhub.py", "/..%5chub.py", "//etc/passwd", "/vendor/",
                      "/vendor/..%2f..%2fhub.py", "/hub.py", "/img/%E0%A4%A.jpg", "/img/CON.jpg", "/img/nul.jpg", "/img/C:x.jpg", "/NUL.html"):
             s = get(wp, ruta)[0]
@@ -132,7 +140,7 @@ def main():
         s, tipo, cuerpo = get(wp, "/api/estado")
         api = json.loads(cuerpo)
         check("/api/estado: JSON con kpi y suscriptores", s == 200 and api["kpi"]["piezas"] == 1 and api["suscriptores"] >= 2)
-        if (AQUI / "web" / "index.html").exists():
+        if (SERVIDOR / "web" / "index.html").exists():
             s, tipo, cuerpo = get(wp, "/")
             check("/ sirve index.html", s == 200 and tipo.startswith("text/html") and b"<html" in cuerpo.lower())
             s, tipo, _ = get(wp, "/kr16/kr16_2.urdf")
@@ -155,9 +163,9 @@ def main():
             p.terminate()
 
     pp2, kp2 = libre(), libre()
-    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp2)], stdout=subprocess.DEVNULL)]
+    procs = [subprocess.Popen([sys.executable, str(SIMS / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp2)], stdout=subprocess.DEVNULL)]
     time.sleep(0.5)
-    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp2),
+    procs.append(subprocess.Popen([sys.executable, str(SERVIDOR), "--modo", "g4pbl2", "--puerto", str(pp2),
                                    "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp2), "--web-puerto", "0"], stdout=subprocess.DEVNULL))
     time.sleep(0.8)
     try:
@@ -171,9 +179,9 @@ def main():
             p.terminate()
     pp3, kp3, wp3 = libre(), libre(), libre()
     logs = tmp / "logs"
-    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp3)], stdout=subprocess.DEVNULL)]
+    procs = [subprocess.Popen([sys.executable, str(SIMS / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp3)], stdout=subprocess.DEVNULL)]
     time.sleep(0.5)
-    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp3),
+    procs.append(subprocess.Popen([sys.executable, str(SERVIDOR), "--modo", "g4pbl2", "--puerto", str(pp3),
                                    "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp3), "--web-puerto", str(wp3), "--web-host", "127.0.0.1",
                                    "--imagenes", str(imagenes), "--config", str(cfg), "--depurar", "--log-dir", str(logs)], stdout=subprocess.DEVNULL))
     time.sleep(1.5)
@@ -198,26 +206,16 @@ def main():
     finally:
         for p in procs:
             p.terminate()
-    pc, local = tmp / "pc_imagenes", tmp / "local_imagenes"
-    pc.mkdir()
-    (pc / "pieza_00.jpg").write_bytes(b"\xff\xd8\xff\xe0JFIFremoto")
-    (pc / "secreto.txt").write_text("no")
-    pi, kp4, pp4, wp4 = libre(), libre(), libre(), libre()
-    procs = [subprocess.Popen([sys.executable, str(AQUI / "servidor_imagenes.py"), "--carpeta", str(pc), "--puerto", str(pi), "--host", "127.0.0.1"], stdout=subprocess.DEVNULL),
-             subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp4)], stdout=subprocess.DEVNULL)]
+    local = tmp / "local_imagenes"
+    kp4, pp4, wp4 = libre(), libre(), libre()
+    procs = [subprocess.Popen([sys.executable, str(SIMS / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp4)], stdout=subprocess.DEVNULL)]
     time.sleep(0.5)
-    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp4),
+    procs.append(subprocess.Popen([sys.executable, str(SERVIDOR), "--modo", "g4pbl2", "--puerto", str(pp4),
                                    "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp4), "--web-puerto", str(wp4), "--web-host", "127.0.0.1",
-                                   "--imagenes", str(local), "--imagenes-url", f"http://127.0.0.1:{pi}", "--config", str(cfg),
-                                   "--halcon-ip", "10.9.9.9"], stdout=subprocess.DEVNULL))
+                                   "--imagenes", str(local), "--config", str(cfg), "--halcon-ip", "10.9.9.9"], stdout=subprocess.DEVNULL))
     time.sleep(1.2)
     try:
-        st, tipo, cuerpo = get(pi, "/pieza_00.jpg")
-        check("servidor_imagenes: sirve el JPEG", st == 200 and cuerpo.endswith(b"remoto"))
-        check("servidor_imagenes: 404 en .txt, carpeta y rutas", all(get(pi, r)[0] == 404 for r in ("/secreto.txt", "/", "/..%2fpuente_kvp.py", "/../hub.py", "/nada.jpg")))
-        st, tipo, cuerpo = get(wp4, "/img/pieza_00.jpg")
-        check("puente remoto: /img trae el JPEG del PC y lo guarda en local", st == 200 and cuerpo.endswith(b"remoto") and (local / "pieza_00.jpg").is_file())
-        check("puente remoto: imagen inexistente = 404", get(wp4, "/img/nada.jpg")[0] == 404)
+        check("imagen inexistente = 404", get(wp4, "/img/nada.jpg")[0] == 404)
         s4 = socket.create_connection(("127.0.0.1", pp4), timeout=3)
         s4.sendall(b'{"t":"hello","seq":1,"ts":"x","v":1}\n')
         s4.settimeout(2)
@@ -232,13 +230,13 @@ def main():
     pc2, local2 = tmp / "pc2", tmp / "local2"
     pc2.mkdir()
     kp5, pp5, wp5 = libre(), libre(), libre()
-    procs = [subprocess.Popen([sys.executable, str(AQUI / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp5)], stdout=subprocess.DEVNULL)]
+    procs = [subprocess.Popen([sys.executable, str(SIMS / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp5)], stdout=subprocess.DEVNULL)]
     time.sleep(0.5)
-    procs.append(subprocess.Popen([sys.executable, str(AQUI / "puente_kvp.py"), "--modo", "g4pbl2", "--puerto", str(pp5),
+    procs.append(subprocess.Popen([sys.executable, str(SERVIDOR), "--modo", "g4pbl2", "--puerto", str(pp5),
                                    "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp5), "--web-puerto", str(wp5), "--web-host", "127.0.0.1",
                                    "--imagenes", str(local2), "--config", str(cfg), "--halcon-ip", "127.0.0.1", "--recibir-imagenes"], stdout=subprocess.DEVNULL))
     time.sleep(1.2)
-    procs.append(subprocess.Popen([sys.executable, str(AQUI / "enviar_imagenes.py"), "--destino", f"127.0.0.1:{pp5}", "--carpeta", str(pc2)], stdout=subprocess.DEVNULL))
+    procs.append(subprocess.Popen([sys.executable, str(VGW / "enviar_imagenes.py"), "--destino", f"127.0.0.1:{pp5}", "--carpeta", str(pc2)], stdout=subprocess.DEVNULL))
     time.sleep(0.8)
     try:
         (pc2 / "pieza_07.jpg").write_bytes(b"\xff\xd8\xff\xe0JFIF" + bytes(range(256)) * 300)
@@ -252,6 +250,21 @@ def main():
             malos.append(b"nak" in s5.recv(200))
         check("img_push: nombre con ruta, no JPEG y nombre reservado se rechazan", all(malos) and not (tmp / "x.jpg").exists() and not (local2 / "a.jpg").exists())
         check("img_push: la web da 404 a una imagen que nunca llega", get(wp5, "/img/nunca.jpg")[0] == 404)
+    finally:
+        for p in procs:
+            p.terminate()
+    ini = tmp / "conductos.ini"
+    ini.write_text("[node]\nlog_level = WARNING\n[server]\nhost = 127.0.0.1\nport_vision = 0\nport_robot = 0\n", encoding="utf-8")
+    kp6, pp6, wp6 = libre(), libre(), libre()
+    procs = [subprocess.Popen([sys.executable, str(SIMS / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp6)], stdout=subprocess.DEVNULL)]
+    time.sleep(0.5)
+    procs.append(subprocess.Popen([sys.executable, str(SERVIDOR), "--modo", "g4pbl2", "--puerto", str(pp6), "--kvp-host", "127.0.0.1",
+                                   "--kvp-puerto", str(kp6), "--web-puerto", str(wp6), "--web-host", "127.0.0.1", "--imagenes", str(tmp / "i6"),
+                                   "--config", str(cfg), "--config-conductos", str(ini)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    time.sleep(1.5)
+    try:
+        api = json.loads(get(wp6, "/api/estado")[2])
+        check("--config-conductos: /api/estado trae los dos conductos de Redes", sorted(api.get("conductos", {}).get("enlaces", {})) == ["robot", "vision"])
     finally:
         for p in procs:
             p.terminate()
