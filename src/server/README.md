@@ -13,6 +13,8 @@ pasarela-V ══conducto 1══╗
 pasarela-R ══conducto 2══╝
 ```
 
+Guía didáctica con dibujos y ejemplos: `docs/guia_servidor/guia_servidor.pdf` (fuente LaTeX en la misma carpeta, `tectonic guia_servidor.tex`).
+
 ## Ficheros
 
 | Fichero | Qué hace |
