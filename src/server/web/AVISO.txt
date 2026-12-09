@@ -1,0 +1,8 @@
+Modelo 3D: kuka_kr16_support (ROS-Industrial, Apache License 2.0, ver LICENSE-kuka_kr16_support.txt).
+Es un KUKA KR 16-2, usado como APROXIMACION del KR 6/2 de la celda (misma familia, mismo alcance de 1611 mm).
+No es el CAD del KR 6/2. Librerias: three.js (MIT) y urdf-loader (Apache-2.0), en vendor/.
+
+Escena de la celda (escena.js) y pieza, pinza y accesorios del robot (piezas.js): modelados a mano con geometria de three.js a partir de las
+fotos de la celda 2 de INALI (jaula, cinta, torno, piramide, estacion de herramientas, armarios, panel de luz con camara, cajas). Medidas
+y posiciones estimadas a ojo (no hay planos): son aproximadas. La pinza (tres pinzas paralelas SCHUNK) y el disco no son el CAD del fabricante.
+Para corregir una posicion o medida: editar la funcion del objeto en escena.js (cada uno esta en su propia funcion).

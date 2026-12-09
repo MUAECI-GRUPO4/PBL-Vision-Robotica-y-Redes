@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Celda robot · KUKA KR 6/2</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/examples/jsm/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+<div class="app">
+  <header class="cabecera">
+    <h1>Celda robot · KUKA KR 6/2</h1>
+    <span class="badge" id="badge-halcon"><i class="punto"></i>HALCON</span>
+    <span class="badge" id="badge-robot"><i class="punto"></i>ROBOT</span>
+    <span class="dato">Fase <strong id="hdr-fase">—</strong></span>
+    <span class="dato">Ciclo <strong id="hdr-ciclo">—</strong></span>
+    <span class="dato" id="hdr-reloj">--:--:--</span>
+    <span class="aviso-conexion oculto" id="aviso-conexion">sin conexión con el puente</span>
+  </header>
+
+  <nav class="nav" id="nav">
+    <a href="#resumen" data-ruta="resumen">Resumen</a>
+    <a href="#inspeccion" data-ruta="inspeccion">Inspección</a>
+    <a href="#robot" data-ruta="robot">Robot</a>
+    <a href="#historial" data-ruta="historial">Historial</a>
+    <a href="#eventos" data-ruta="eventos">Eventos<b class="cnt oculto" id="nav-alarmas">0</b></a>
+  </nav>
+
+  <main class="contenido">
+    <section class="pantalla" id="p-resumen">
+      <div class="veredicto oculto" id="veredicto"></div>
+      <div class="rejilla-resumen">
+        <section class="panel">
+          <div class="panel-head"><h2>KPI</h2></div>
+          <div class="kpi-grid">
+            <div class="kpi-item"><span>Piezas</span><strong id="kpi-piezas">0</strong></div>
+            <div class="kpi-item"><span>OK</span><strong id="kpi-buenas">0</strong></div>
+            <div class="kpi-item"><span>NOK</span><strong id="kpi-malas">0</strong></div>
+            <div class="kpi-item"><span>Rendimiento</span><strong id="kpi-rend">—</strong></div>
+            <div class="kpi-item"><span>Último ciclo</span><strong id="kpi-ultimo">—</strong></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Ciclo</h2><span class="tag" id="fase-texto">—</span></div>
+          <ol class="pasos" id="lista-pasos">
+            <li data-g4="0"><span class="num">0</span>Recoge la pieza de la cinta</li>
+            <li data-g4="1"><span class="num">1</span>Pieza delante de la cámara</li>
+            <li data-g4="2"><span class="num">2</span>Girar 15° el eje 6</li>
+            <li data-g4="3"><span class="num">3</span>Pieza buena → pila OK</li>
+            <li data-g4="4"><span class="num">4</span>Pieza mala → pila rechazo</li>
+          </ol>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Rendimiento por hora</h2></div>
+          <div class="grafico" id="g-horas"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Defectos</h2></div>
+          <div class="grafico" id="g-pareto"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="pantalla oculto" id="p-inspeccion">
+      <div class="rejilla-insp">
+        <section class="panel">
+          <div class="panel-head"><h2>Foto actual</h2><span class="tag" id="foto-info">sin captura</span></div>
+          <div class="foto-wrap">
+            <img id="foto-img" class="oculto" alt="Foto actual">
+            <div class="vacio" id="foto-vacio">Esperando imagen…</div>
+          </div>
+          <div class="foto-meta">
+            <div class="meta-celda"><span>f00</span><strong id="meta-f00">—</strong></div>
+            <div class="meta-celda"><span>f01</span><strong id="meta-f01">—</strong></div>
+            <div class="meta-celda"><span>serie</span><strong id="meta-serie">—</strong></div>
+            <div class="meta-celda"><span>ms</span><strong id="meta-ms">—</strong></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Vistas</h2><span class="tag" id="vistas-count">0 / 24</span></div>
+          <div class="vistas-grid" id="vistas-grid"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Disco</h2><span class="tag" id="disco-estado">sin calibración del eje</span></div>
+          <div class="discos-wrap" id="discos-wrap">
+            <div class="disco-box">
+              <canvas id="c-disco"></canvas>
+              <div class="vacio" id="disco-vacio">sin calibración del eje</div>
+            </div>
+            <div class="disco-box oculto" id="disco-halcon-box">
+              <div class="subtitulo">Disco de HALCON</div>
+              <img id="disco-halcon-img" alt="Disco de HALCON">
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="pantalla oculto" id="p-robot">
+      <section class="panel panel-robot">
+        <div class="panel-head">
+          <h2>Robot 3D</h2>
+          <span class="rotulo">Modelo aproximado (KR 16-2)</span>
+          <span class="tag warn" id="aviso-ejes">sin ejes</span>
+        </div>
+        <div class="visor-wrap" id="visor-wrap"><canvas id="c-robot"></canvas></div>
+        <div class="ejes-grid" id="ejes-lectura">
+          <div class="eje-celda"><span>A1</span><strong id="eje-0">0.0°</strong><em id="vel-0">— °/s</em></div>
+          <div class="eje-celda"><span>A2</span><strong id="eje-1">-90.0°</strong><em id="vel-1">— °/s</em></div>
+          <div class="eje-celda"><span>A3</span><strong id="eje-2">90.0°</strong><em id="vel-2">— °/s</em></div>
+          <div class="eje-celda"><span>A4</span><strong id="eje-3">0.0°</strong><em id="vel-3">— °/s</em></div>
+          <div class="eje-celda"><span>A5</span><strong id="eje-4">0.0°</strong><em id="vel-4">— °/s</em></div>
+          <div class="eje-celda"><span>A6</span><strong id="eje-5">0.0°</strong><em id="vel-5">— °/s</em></div>
+        </div>
+        <div class="vel-tcp" id="vel-tcp">Velocidad del controlador: <strong id="vel-tcp-val">—</strong></div>
+        <div class="error-msg oculto" id="err-urdf"></div>
+      </section>
+    </section>
+
+    <section class="pantalla oculto" id="p-historial">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Historial</h2>
+          <span class="tag" id="hist-count">0</span>
+          <input type="search" id="hist-filtro" placeholder="pieza, serie…">
+          <button type="button" class="btn" id="hist-csv">CSV</button>
+        </div>
+        <div class="filtros" id="hist-resultado">
+          <button type="button" class="btn activo" data-v="">TODAS</button>
+          <button type="button" class="btn" data-v="OK">OK</button>
+          <button type="button" class="btn" data-v="NOK">NOK</button>
+          <button type="button" class="btn" data-v="FALTA_01">FALTA_01</button>
+          <button type="button" class="btn" data-v="SERIE_AUSENTE">SERIE_AUSENTE</button>
+        </div>
+        <div class="filtros" id="hist-tiempo">
+          <button type="button" class="btn" data-h="1">1 H</button>
+          <button type="button" class="btn" data-h="8">8 H</button>
+          <button type="button" class="btn" data-h="hoy">HOY</button>
+          <button type="button" class="btn activo" data-h="">TODO</button>
+        </div>
+        <div class="hist-tabla">
+          <table>
+            <thead><tr><th>Fin</th><th>Pieza</th><th>Resultado</th><th>Faltan</th><th>Serie</th><th>Conf.</th><th>Vistas</th><th>ms</th></tr></thead>
+            <tbody id="hist-filas"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <section class="pantalla oculto" id="p-pieza">
+      <section class="panel ficha">
+        <div class="panel-head">
+          <h2 id="ficha-titulo">Pieza</h2>
+          <span class="tag" id="ficha-res">—</span>
+          <a class="btn" href="#historial">VOLVER</a>
+          <button type="button" class="btn" id="ficha-imprimir">IMPRIMIR</button>
+        </div>
+        <div class="ficha-datos" id="ficha-datos"></div>
+        <div class="ficha-cuerpo">
+          <img id="ficha-grande" alt="Vista ampliada">
+          <div class="vistas-grid" id="ficha-minis"></div>
+        </div>
+      </section>
+    </section>
+
+    <section class="pantalla oculto" id="p-eventos">
+      <section class="panel">
+        <div class="panel-head"><h2>Eventos</h2><span class="tag" id="eventos-count">0</span></div>
+        <div class="filtros" id="ev-filtro">
+          <button type="button" class="btn activo" data-v="">TODOS</button>
+          <button type="button" class="btn" data-v="OK">OK</button>
+          <button type="button" class="btn" data-v="INFO">INFO</button>
+          <button type="button" class="btn" data-v="WARN">WARN</button>
+          <button type="button" class="btn" data-v="ERROR">ERROR</button>
+        </div>
+        <ul class="eventos-lista" id="lista-eventos"></ul>
+      </section>
+    </section>
+  </main>
+
+  <footer class="pie">Solo lectura · no se escribe en la controladora</footer>
+</div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

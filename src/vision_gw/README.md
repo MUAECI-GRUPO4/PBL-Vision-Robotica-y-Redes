@@ -1,6 +1,6 @@
 # Pasarela de visión (pasarela-V)
 
-**Estado:** C0, solo estructura y diseño. Todavía no hay código.
+**Estado:** C0, solo estructura y diseño de la pasarela. Ya hay `enviar_imagenes.py`: se ejecuta en el PC de HALCON y manda cada JPEG nuevo al servidor intermedio por el puerto 5600 (`img_push`); la pasarela-V puede reutilizar su conexión y sus validaciones.
 
 Une el software de visión (HALCON en el PC de visión, o el [simulador](../sims/vision/) mientras no esté listo) con el servidor intermedio por el **conducto 1**. El formato de todos los mensajes es el de [`docs/contratos.md`](../../docs/contratos.md); esta carpeta no lo redefine.
 

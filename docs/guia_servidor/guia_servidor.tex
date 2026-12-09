@@ -1,0 +1,504 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[spanish,es-noquoting]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs,enumitem,hyperref,tikz,xcolor,array,tabularx,tcolorbox,listings,float,fancyhdr}
+\tcbuselibrary{breakable}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.misc}
+\hypersetup{hidelinks}
+\setlist{nosep,leftmargin=1.4em}
+\newcommand{\kv}[1]{\texttt{#1}}
+\definecolor{azul}{HTML}{1F4E79}
+\definecolor{naranja}{HTML}{C55A11}
+\definecolor{verde}{HTML}{2E7D32}
+\newtcolorbox{idea}[1][]{colback=azul!6,colframe=azul,title={#1},fonttitle=\bfseries,boxrule=0.6pt,breakable}
+\newtcolorbox{cuidado}[1][]{colback=naranja!8,colframe=naranja,title={#1},fonttitle=\bfseries,boxrule=0.6pt,breakable}
+\newtcolorbox{pruebalo}[1][]{colback=verde!6,colframe=verde,title={#1},fonttitle=\bfseries,boxrule=0.6pt,breakable}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,framerule=0.3pt,columns=fullflexible,keepspaces=true,showstringspaces=false,
+  backgroundcolor=\color{black!3}}
+\tikzset{
+  caja/.style={draw=azul,rounded corners=2pt,minimum height=9mm,align=center,font=\small,fill=azul!8,inner sep=4pt},
+  cajag/.style={caja,fill=black!6,draw=black!60},
+  cajan/.style={caja,fill=naranja!15,draw=naranja},
+  cajav/.style={caja,fill=verde!12,draw=verde},
+  flecha/.style={-{Stealth[length=2.2mm]},thick},
+  doble/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]},thick},
+  et/.style={font=\scriptsize,midway,fill=white,inner sep=1pt,align=center}
+}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small Gu\'ia did\'actica del servidor intermedio}\fancyhead[R]{\small PBL Visi\'on, Rob\'otica y Redes}\fancyfoot[C]{\thepage}
+\title{\textbf{C\'omo funciona el servidor intermedio}\\\large Gu\'ia did\'actica para entenderlo, probarlo y ampliarlo}
+\author{Grupo 4 -- PBL Visi\'on, Rob\'otica y Redes}
+\date{4 de diciembre de 2026}
+\sloppy
+\begin{document}
+\maketitle
+
+\begin{abstract}\noindent
+El servidor intermedio es el programa que conecta el sistema de visi\'on (HALCON), el robot KUKA y una p\'agina web de supervisi\'on. Est\'a en \kv{src/server} y es un solo proceso. Esta gu\'ia explica, con dibujos y ejemplos reales, qu\'e hace cada parte, c\'omo viaja un mensaje desde que HALCON hace una foto hasta que el robot apila la pieza, y c\'omo probarlo sin hardware. No hace falta saber de redes: se parte de cero.
+\end{abstract}
+
+\tableofcontents
+\bigskip
+
+%-----------------------------------------------------------------------
+\section{La idea en un minuto}
+Imagina una f\'abrica donde hay tres personas que \textbf{no hablan el mismo idioma}:
+\begin{itemize}
+\item \textbf{HALCON} (visi\'on) mira la pieza y decide: ``gira 15 grados'' o ``ap\'ilala en el mont\'on de las buenas''. Solo sabe enviar y recibir l\'ineas de texto por TCP.
+\item \textbf{El robot KUKA} mueve la pieza. Su controlador (KRC4) solo entiende variables de su programa KRL, y las ofrece por un servicio llamado \emph{KukaVarProxy}.
+\item \textbf{Una persona} quiere ver en un navegador qu\'e ocurre, en tiempo real, sin poder estropear nada.
+\end{itemize}
+El \textbf{servidor intermedio} es el int\'erprete y el recepcionista entre los tres: traduce las peticiones de HALCON a variables del robot, vigila al robot y se lo cuenta al navegador.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=22mm]
+\node[caja] (h) {HALCON\\(PC de visi\'on)};
+\node[cajan,right=28mm of h,minimum height=16mm,minimum width=34mm] (s) {\textbf{servidor}\\\textbf{intermedio}\\\kv{src/server}};
+\node[caja,right=28mm of s] (r) {Robot KUKA\\KRC4 + KukaVarProxy};
+\node[cajav,below=17mm of s] (w) {Navegador\\(solo lectura)};
+\draw[doble] (h)--(s) node[et,above,pos=.5,yshift=2mm]{VCP/1} node[et,below,pos=.5,yshift=-2mm]{TCP :5600};
+\draw[doble] (s)--(r) node[et,above,pos=.5,yshift=2mm]{variables KRL} node[et,below,pos=.5,yshift=-2mm]{TCP :7000};
+\draw[flecha] (s)--(w) node[et,pos=.5,right=2mm]{HTTP :8081 (web + SSE)};
+\end{tikzpicture}
+\caption{El servidor intermedio en el centro. Las flechas dobles son preguntas y respuestas; la web solo recibe.}
+\end{figure}
+
+\begin{idea}[Tres ideas que sostienen todo]
+\begin{enumerate}
+\item \textbf{HALCON manda, el servidor traduce, el robot obedece.} El servidor nunca decide qu\'e hacer con la pieza.
+\item \textbf{El robot no recibe mensajes: se le escriben variables} y \'el las mira en un bucle. Por eso el servidor tambi\'en tiene que \emph{leer} variables para saber cu\'ando termin\'o.
+\item \textbf{La web es solo de lectura} y nunca puede frenar ni romper el camino HALCON--robot.
+\end{enumerate}
+\end{idea}
+
+%-----------------------------------------------------------------------
+\section{Las piezas por dentro}
+El proceso se arranca con \kv{python3 src/server ...} y levanta varias cosas a la vez. Cada una vive en un fichero con una responsabilidad.
+
+\begin{figure}[!ht]\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+\node[cajag,minimum width=3.2cm] (halcon) at (0,0) {HALCON};
+\node[caja,minimum width=3.2cm] (vcp) at (0,-1.9) {\kv{vcp.py}\\protocolo VCP/1};
+\node[caja,minimum width=3.2cm] (kvp1) at (0,-3.8) {\kv{kvp.py}\\cliente KukaVarProxy};
+\node[cajag,minimum width=3.2cm] (krc) at (0,-5.7) {KRC4};
+\node[caja,minimum width=3.2cm] (tel) at (5.8,-3.8) {\kv{telemetria.py}\\hilo que vigila};
+\node[cajan,minimum width=3.2cm] (hub) at (5.8,-1.9) {\kv{hub.py}\\estado y reparto};
+\node[caja,minimum width=3.2cm] (web) at (5.8,0) {\kv{web.py} + \kv{web/}\\HTTP y SSE};
+\node[cajav,minimum width=2.6cm] (nav) at (11.3,0) {Navegador};
+\node[cajag,minimum width=3.0cm] (cond) at (11.3,-1.9) {\kv{conductos.py}\\pasarelas (opcional)};
+\draw[doble] (halcon)--(vcp);
+\draw[doble] (vcp)--(kvp1);
+\draw[doble] (kvp1)--(krc);
+\draw[flecha] (vcp)--(hub) node[et]{copia cada\\mensaje};
+\draw[flecha] (tel)--(hub) node[et]{ejes y fase};
+\draw[doble] (tel)--(krc) node[et,pos=.5]{su propia conexi\'on};
+\draw[flecha] (hub)--(web);
+\draw[flecha] (web)--(nav) node[et]{eventos};
+\draw[dashed,flecha] (cond)--(hub) node[et]{estado};
+\end{tikzpicture}
+\caption{M\'odulos del servidor. \kv{vcp.py} contesta a HALCON; \kv{telemetria.py} y \kv{hub.py} alimentan la web sin interferir.}
+\end{figure}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Fichero} & \textbf{Qu\'e hace} \\\midrule
+\kv{\_\_main\_\_.py} & Lee los argumentos (\kv{--kvp-host}, \kv{--web-puerto}\ldots) y monta todo lo dem\'as. \\
+\kv{vcp.py} & Entiende el protocolo VCP/1: recibe l\'ineas de HALCON, escribe en el robot y responde. Contiene \kv{Puente} (modo \kv{v}) y \kv{PuenteG4} (modo \kv{g4pbl2}, el que usamos). \\
+\kv{kvp.py} & Habla con KukaVarProxy: leer y escribir una variable. \\
+\kv{telemetria.py} & Hilo propio: lee los ejes y la fase del robot varias veces por segundo para la web. \\
+\kv{hub.py} & Guarda el estado (pieza actual, contadores, \'ultimos eventos) y lo reparte a los navegadores. \\
+\kv{web.py}, \kv{web/} & Servidor HTTP de solo lectura y la p\'agina (robot 3D, fotos, disco). \\
+\kv{conductos.py} & Esqueleto de los dos enlaces de Redes con las pasarelas (a\'un sin TLS). \\
+\kv{depuracion.py} & Registro temporal con \kv{--depurar}. \\\bottomrule
+\end{tabularx}
+\end{center}
+
+Fuera de la carpeta est\'an los \textbf{simuladores} (\kv{src/sims/kvp\_falso.py}: un robot de mentira; \kv{halcon\_falso.py}: un HALCON de mentira), el \textbf{emisor de im\'agenes} del PC de HALCON (\kv{src/vision\_gw/enviar\_imagenes.py}) y las \textbf{pruebas} (\kv{tests/servidor/}).
+
+%-----------------------------------------------------------------------
+\section{El protocolo VCP/1: c\'omo habla HALCON}
+VCP/1 (\emph{Vision Cell Protocol}) es el idioma entre HALCON y el servidor. Lo definimos nosotros (\kv{vision/docs/PROTOCOLO\_VCP.md}) y es muy sencillo.
+
+\subsection{Un mensaje es una l\'inea de texto}
+Cada mensaje es un objeto JSON \emph{plano} (sin listas ni objetos dentro), escrito en una sola l\'ınea y terminado en un salto de l\'inea (\texttt{\textbackslash n}).
+\begin{lstlisting}
+{"t": "get_estado", "seq": 2, "ts": "2026-12-04T10:00:00.000"}
+\end{lstlisting}
+\begin{itemize}
+\item \kv{t}: el tipo de mensaje (\kv{hello}, \kv{get\_estado}, \kv{cmd}, \kv{pieza\_ini}, \kv{imagen}, \kv{pieza\_fin}\ldots).
+\item \kv{seq}: un contador de HALCON, +1 por cada mensaje nuevo.
+\item \kv{ts}: la hora. Los mensajes de una pieza llevan tambi\'en \kv{pieza}, su identificador.
+\end{itemize}
+
+\begin{idea}[Por qu\'e una l\'inea y no un bloque binario]
+TCP es un chorro de bytes, no de mensajes: un mensaje puede llegar partido o dos pegados. Con \texttt{\textbackslash n} como separador, el servidor acumula bytes y corta en cada salto. Si llega basura, se descarta hasta el siguiente \texttt{\textbackslash n} y todo sigue sincronizado. Adem\'as, HALCON puede leerlo con expresiones regulares y una persona puede escribirlo a mano para probar. El coste: no admite datos binarios, por eso las im\'agenes viajan aparte (secci\'on~\ref{sec:imagenes}).
+\end{idea}
+
+\subsection{Pregunta y respuesta}
+HALCON siempre empieza; el servidor \textbf{responde exactamente una vez} a cada petici\'on, con \kv{re} igual al \kv{seq} de la petici\'on. El servidor nunca habla por su cuenta.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Petici\'on} & \textbf{Respuesta} & \textbf{Para qu\'e} \\\midrule
+\kv{hello} & \kv{hello\_ok} & Saludo y comprobaci\'on de versi\'on. \\
+\kv{hb} & \kv{hb\_ok} & Latido: ``sigo vivo''. \\
+\kv{get\_estado} & \kv{estado} & ``\textquestiondown En qu\'e est\'a el robot?'' \\
+\kv{cmd} & \kv{ack} o \kv{nak} & \textbf{La orden}: \kv{ROTAR} o \kv{APILAR}. \\
+\kv{pieza\_ini}, \kv{imagen}, \kv{pieza\_fin}, \kv{evento} & \kv{ack} & Informativos: cuentan lo que hace HALCON. \\\bottomrule
+\end{tabularx}
+\end{center}
+
+Una sesi\'on real, grabada contra el robot falso (las respuestas llevan el \kv{seq} propio del servidor):
+\begin{lstlisting}
+>> {"t":"hello","seq":1,"ts":"...","v":1,"rol":"vision"}
+<< {"t":"hello_ok","seq":1,"re":1,"ts":"...","ok":true,"v":1}
+>> {"t":"get_estado","seq":2,"ts":"..."}
+<< {"t":"estado","seq":2,"re":2,"ts":"...","fase":"EN_POSICION","ciclo":1,"seq_hecho":0,"angulo":0.0,"edad_ms":0}
+>> {"t":"cmd","seq":60,"ts":"...","pieza":"20261204-100000-001","cmd":"ROTAR","grados":15}
+<< {"t":"ack","seq":3,"re":60,"ts":"..."}
+\end{lstlisting}
+
+\subsection{Tres detalles que evitan desastres}
+\begin{cuidado}[1. \kv{ack} no significa ``terminado'']
+Un \kv{ack} de \kv{cmd} dice solo: ``la orden est\'a escrita y el robot la acept\'o''. Que el giro \emph{termin\'o} se ve despu\'es, cuando \kv{get\_estado} devuelve \kv{seq\_hecho} igual al \kv{seq} de la orden.
+\end{cuidado}
+\begin{cuidado}[2. Una orden repetida no se ejecuta dos veces]
+Si el \kv{ack} se pierde, HALCON reenv\'ia la orden con el \emph{mismo} \kv{seq}. El servidor recuerda la respuesta de cada orden ya vista (\kv{self.ack}) y la devuelve sin volver a mover el robot. Sin esto, un giro podr\'ia hacerse dos veces.
+\end{cuidado}
+\begin{cuidado}[3. El robot ocupado o no listo se rechaza]
+El servidor responde \kv{nak} con un motivo: \kv{no\_listo} (el robot no tiene la pieza presentada), \kv{ocupado} (hay otra orden en curso), \kv{parametro} (giro distinto de 15\textdegree{} o clase inv\'alida) o \kv{enlace\_robot} (no responde KukaVarProxy). Nunca se ignora una orden en silencio.
+\end{cuidado}
+
+%-----------------------------------------------------------------------
+\section{El robot y su variable \kv{ESTADO\_G4}}
+En el modo que usamos (\kv{g4pbl2}), el programa KRL \kv{G4PBL2} del robot y el servidor se coordinan con \textbf{una sola variable}, \kv{ESTADO\_G4}. Es como un sem\'aforo con cinco valores, y cada valor tiene un \emph{due\~no} que es el \'unico que puede escribirlo.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[estado/.style={draw=azul,rounded corners=3pt,fill=azul!8,minimum width=2.5cm,minimum height=10mm,align=center,font=\small\bfseries},
+  e/.style={font=\scriptsize,fill=white,inner sep=1pt,align=center}]
+\node[estado] (e0) at (0,0) {0\\\scriptsize libre};
+\node[estado] (e1) at (4.6,0) {1\\\scriptsize pieza presentada};
+\node[estado,fill=naranja!15,draw=naranja] (e2) at (9.4,1.9) {2\\\scriptsize giro pedido};
+\node[estado,fill=verde!12,draw=verde] (e3) at (9.4,0) {3\\\scriptsize pieza buena};
+\node[estado,fill=verde!12,draw=verde] (e4) at (9.4,-1.9) {4\\\scriptsize pieza mala};
+\draw[flecha,draw=black!60] (e0)--(e1) node[e,above=1mm]{robot};
+\draw[flecha,draw=naranja] (e1.north) to[bend left=25] node[e,above left]{servidor} (e2.west);
+\draw[flecha,draw=black!60] (e2.south west) to[bend left=8] node[e,below right,xshift=-1mm]{robot: giro hecho} (e1.north east);
+\draw[flecha,draw=naranja] (e1)--(e3) node[e,pos=.5]{servidor};
+\draw[flecha,draw=naranja] (e1.south east) to[bend right=20] node[e]{servidor} (e4.west);
+\draw[black!60,thick] (e3.east)--(11.5,0)--(11.5,-1.9)--(e4.east);
+\draw[black!60,thick] (11.5,-1.9)--(11.5,-3.2)--(0,-3.2);
+\draw[flecha,draw=black!60] (0,-3.2)--(e0.south) node[e,pos=.0,xshift=8mm,yshift=3mm]{};
+\node[e] at (5.5,-3.2) {robot: apilada, pone 0};
+\end{tikzpicture}
+\caption{Naranja: escribe el servidor. Gris: escribe el robot. El servidor solo escribe 2, 3 o 4, y solo cuando vale 1.}
+\end{figure}
+
+El ciclo, en palabras:
+\begin{enumerate}
+\item El robot coge la pieza de la cinta, la lleva ante la c\'amara y pone \kv{ESTADO\_G4=1}: ``ya puedes mirar''.
+\item HALCON hace una foto, la analiza y pide girar: el servidor escribe \kv{2}. El robot gira 15\textdegree{} y vuelve a poner \kv{1}.
+\item Se repite hasta ver la pieza completa (24 vistas). HALCON decide la clase y pide apilar: el servidor escribe \kv{3} (buena) o \kv{4} (mala).
+\item El robot deja la pieza en su pila y pone \kv{0}. Vuelve a empezar.
+\end{enumerate}
+
+\begin{idea}[El truco de la ``campana'']
+Siempre se escribe primero lo accesorio (por ejemplo la clase) y \textbf{lo \'ultimo} la variable que dispara la acci\'on. As\'i el robot nunca act\'ua con datos a medias.
+\end{idea}
+
+\subsection{C\'omo sabe el servidor que una orden termin\'o}
+El servidor no puede preguntar al robot ``\textquestiondown has acabado?'': solo puede leer \kv{ESTADO\_G4}. \kv{PuenteG4.observar()} mira cada valor le\'ido y deduce:
+\begin{itemize}
+\item \textbf{Giro terminado} = tras pedirlo, \kv{ESTADO\_G4} vuelve a \kv{1}. Entonces suma 15\textdegree{} al \'angulo acumulado y guarda el \kv{seq} de HALCON en \kv{seq\_hecho}.
+\item \textbf{Apilado terminado} = \kv{ESTADO\_G4} pasa a \kv{0} (o a \kv{1} si ya hay pieza nueva).
+\item \textbf{Pieza nueva} = aparece un \kv{1} que no viene de un giro: sube \kv{ciclo} y el \'angulo vuelve a 0.
+\end{itemize}
+Por eso \kv{get\_estado} devuelve \kv{fase}, \kv{ciclo}, \kv{seq\_hecho} y \kv{angulo}: son exactamente lo que HALCON necesita para decidir. Si el robot no responde, la fase es \kv{DESCONOCIDO} con \kv{edad\_ms} grande: \textbf{un dato viejo nunca se hace pasar por actual}.
+
+\begin{cuidado}[Modo \kv{v}]
+El servidor tambi\'en sabe el modo \kv{v}, con variables \kv{V\_FASE}, \kv{V\_CMD}, \kv{V\_CMD\_SEQ}\ldots{} y un latido del robot. Se conserva por compatibilidad, pero el robot real usa \kv{g4pbl2}.
+\end{cuidado}
+
+%-----------------------------------------------------------------------
+\section{Hablar con el robot: KukaVarProxy}
+KukaVarProxy es un servicio del controlador (puerto 7000) que permite \emph{leer} y \emph{escribir} variables globales de KRL por TCP. \kv{kvp.py} lo implementa con dos operaciones, \kv{leer(nombre)} y \kv{escribir(nombre, valor)}. Los valores viajan como texto (\kv{"1"}, \kv{"30.0"}).
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,c/.style={draw,minimum height=7mm,font=\scriptsize,align=center,inner sep=2pt}]
+\node[font=\small\bfseries,anchor=west] at (0,1.3) {Petici\'on};
+\node[c,minimum width=1.6cm,fill=azul!10] at (0.8,0.5) {id\\2 B};
+\node[c,minimum width=1.6cm,fill=azul!10] at (2.4,0.5) {longitud\\2 B};
+\node[c,minimum width=1.6cm,fill=naranja!15] at (4.0,0.5) {modo\\1 B};
+\node[c,minimum width=2.2cm,fill=naranja!15] at (5.9,0.5) {long. nombre\\2 B};
+\node[c,minimum width=2.4cm,fill=naranja!15] at (8.2,0.5) {nombre\\ASCII};
+\node[c,minimum width=2.4cm,fill=black!6] at (10.7,0.5) {[valor]\\solo escribir};
+\node[font=\small\bfseries,anchor=west] at (0,-0.6) {Respuesta};
+\node[c,minimum width=1.6cm,fill=azul!10] at (0.8,-1.4) {id\\2 B};
+\node[c,minimum width=1.6cm,fill=azul!10] at (2.4,-1.4) {longitud\\2 B};
+\node[c,minimum width=1.6cm,fill=naranja!15] at (4.0,-1.4) {modo\\1 B};
+\node[c,minimum width=2.2cm,fill=naranja!15] at (5.9,-1.4) {long. valor\\2 B};
+\node[c,minimum width=2.4cm,fill=naranja!15] at (8.2,-1.4) {valor\\ASCII};
+\node[c,minimum width=2.6cm,fill=verde!12] at (10.8,-1.4) {estado 3 B\\(\'ultimo = 1: bien)};
+\end{tikzpicture}
+\caption{Trama de KukaVarProxy (n\'umeros en big-endian). Modo 0 = leer, 1 = escribir.}
+\end{figure}
+
+\begin{itemize}
+\item La respuesta repite el \kv{id}: si no coincide, la conexi\'on se cierra y se vuelve a abrir.
+\item Si el \'ultimo byte de estado no es 1, KukaVarProxy rechaz\'o la variable (nombre o tipo mal); el servidor lo reporta como error.
+\item Un \textbf{candado} (\kv{Lock}) garantiza que dos hilos no mezclen peticiones en la misma conexi\'on.
+\item Hay \textbf{dos conexiones} al robot: la de \kv{vcp.py} (\'ordenes y estado) y la de \kv{telemetria.py} (ejes para la web), para que la web nunca retrase una orden.
+\end{itemize}
+
+\begin{cuidado}[Formato por verificar]
+El formato de la trama est\'a documentado en \kv{kvp.py} como ``sin verificar contra un robot real'' en su origen; en el laboratorio se ley\'o \kv{ESTADO\_G4} y \kv{\$AXIS\_ACT} del KRC4 real en solo lectura. Las escrituras con el robot real siguen siendo la parte a vigilar.
+\end{cuidado}
+
+%-----------------------------------------------------------------------
+\section{Una pieza de principio a fin}
+Este es el recorrido completo de una pieza. Lee el dibujo de arriba abajo.
+
+\begin{figure}[!ht]\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+  vida/.style={dashed,black!50},
+  m/.style={-{Stealth[length=2mm]},thick},
+  t/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+\foreach \x/\n in {0/HALCON,4.3/Servidor,8.6/Robot,12.9/Navegador}{
+  \node[caja,minimum width=2.2cm] at (\x,0) {\n};
+  \draw[vida] (\x,-0.5)--(\x,-10.6);}
+\node[font=\scriptsize,fill=black!6,draw=black!40,anchor=west] at (7.4,-1.0) {pone ESTADO\_G4 = 1};
+\draw[m] (0,-1.9)--(4.3,-1.9) node[t,pos=.5]{pieza\_ini};
+\draw[m,verde] (4.3,-2.2)--(12.9,-2.2) node[t,pos=.75]{SSE: pieza\_ini};
+\draw[m] (0,-3.0)--(4.3,-3.0) node[t,pos=.5]{imagen (vista 0)};
+\draw[m,verde] (4.3,-3.3)--(12.9,-3.3) node[t,pos=.75]{SSE: imagen + url};
+\draw[m] (12.9,-3.7)--(4.3,-3.7) node[t,pos=.5]{GET /img/...jpg};
+\draw[m] (0,-4.5)--(4.3,-4.5) node[t,pos=.5]{cmd ROTAR 15};
+\draw[m,naranja] (4.3,-4.8)--(8.6,-4.8) node[t,pos=.5]{ESTADO\_G4 = 2};
+\draw[m] (4.3,-5.1)--(0,-5.1) node[t,pos=.5]{ack};
+\node[font=\scriptsize,fill=black!6,draw=black!40,anchor=west] at (7.4,-5.55) {gira y pone 1};
+\draw[m] (0,-6.2)--(4.3,-6.2) node[t,pos=.5]{get\_estado};
+\draw[m,naranja] (8.6,-6.5)--(4.3,-6.5) node[t,pos=.5]{lee ESTADO\_G4 = 1};
+\draw[m] (4.3,-6.8)--(0,-6.8) node[t,pos=.5]{estado: seq\_hecho};
+\node[font=\scriptsize,align=center] at (2.1,-7.5) {\ldots se repite hasta 24 vistas\ldots};
+\draw[m] (0,-8.3)--(4.3,-8.3) node[t,pos=.5]{cmd APILAR clase 0};
+\draw[m,naranja] (4.3,-8.6)--(8.6,-8.6) node[t,pos=.5]{ESTADO\_G4 = 3};
+\draw[m] (0,-9.4)--(4.3,-9.4) node[t,pos=.5]{pieza\_fin};
+\draw[m,verde] (4.3,-9.7)--(12.9,-9.7) node[t,pos=.75]{SSE: pieza\_fin + KPI};
+\node[font=\scriptsize,fill=black!6,draw=black!40,anchor=west] at (7.4,-10.2) {apila y pone 0};
+\end{tikzpicture}
+\caption{Secuencia simplificada de una pieza. Naranja: variables del robot; verde: lo que ve el navegador; negro: VCP/1.}
+\end{figure}
+
+En paralelo, el hilo de telemetr\'ia lee los ejes del robot varias veces por segundo y el navegador los usa para mover el modelo 3D. Esa lectura no pasa por HALCON.
+
+%-----------------------------------------------------------------------
+\section{Las im\'agenes}\label{sec:imagenes}
+VCP/1 no admite binario, as\'i que \textbf{la foto no viaja dentro del mensaje}. HALCON guarda cada vista como JPEG en su carpeta y manda un mensaje \kv{imagen} con el \emph{nombre del fichero} y los resultados del an\'alisis. El navegador pide luego la foto por HTTP.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=14mm,every node/.append style={font=\footnotesize}]
+\node[caja] (h) {HALCON guarda\\\kv{halcon/imagenes/}};
+\node[caja,right=of h] (e) {\kv{enviar\_imagenes.py}\\(PC de HALCON)};
+\node[cajan,right=of e] (s) {servidor:\\guarda el JPEG};
+\node[cajav,right=of s] (n) {navegador\\\kv{GET /img/...}};
+\draw[flecha] (h)--(e) node[above,midway,font=\scriptsize]{vigila};
+\draw[flecha] (e)--(s) node[above,midway,font=\scriptsize,align=center]{\kv{img\_push}\\:5600};
+\draw[flecha] (s)--(n) node[above,midway,font=\scriptsize]{JPEG};
+\end{tikzpicture}
+\caption{Cuando HALCON y el servidor est\'an en equipos distintos. Si est\'an en el mismo, el servidor lee directamente la carpeta.}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Mismo equipo:} el servidor sirve la carpeta de im\'agenes de HALCON tal cual.
+\item \textbf{Equipos distintos:} el cortafuegos del PC de HALCON descarta conexiones entrantes, as\'i que es el PC quien \emph{sale} hacia el servidor: \kv{enviar\_imagenes.py} manda cada JPEG nuevo en una l\'inea \kv{img\_push} (el JPEG en base64) por el mismo puerto 5600 que ya usa HALCON. Se activa con \kv{--recibir-imagenes}, que exige \kv{--halcon-ip}.
+\item El navegador puede pedir una foto un poco antes de que llegue: \kv{/img/} espera hasta 4~s a que aparezca el fichero.
+\end{itemize}
+
+\begin{cuidado}[Seguridad de las im\'agenes]
+El servidor solo acepta nombres que cumplan \kv{\^{}[A-Za-z0-9\_.-]+\textbackslash.jpg\$}, descarta nombres reservados de Windows (\kv{CON}, \kv{NUL}\ldots), exige cabecera JPEG, limita a 8~MB y nunca construye una ruta a partir de un mensaje: solo usa el nombre, dentro de su carpeta.
+\end{cuidado}
+
+%-----------------------------------------------------------------------
+\section{La web de supervisi\'on}
+\subsection{Solo lectura y en directo}
+La p\'agina (\kv{http://localhost:8081}) muestra el robot 3D moviéndose, las fotos de HALCON, la tira de 24 vistas, el disco reconstruy\'endose, los contadores de piezas buenas y malas y los eventos. \textbf{No hay ninguna ruta que ordene algo al robot.}
+
+\subsection{SSE: el servidor empuja los datos}
+En vez de que el navegador pregunte cada segundo, abre una conexi\'on larga a \kv{/events} y el servidor le va \emph{empujando} eventos (\emph{Server-Sent Events}). No son WebSockets: es HTTP normal, solo en un sentido, y se hace con la biblioteca est\'andar.
+
+\begin{enumerate}
+\item El navegador se conecta y recibe primero un \textbf{\kv{snapshot}}: una foto completa del estado actual (pieza en curso, contadores, \'ultimos eventos). As\'i una p\'agina abierta tarde no empieza en blanco.
+\item Despu\'es recibe solo los cambios: \kv{pieza\_ini}, \kv{imagen}, \kv{pieza\_fin}, \kv{evento}, \kv{fase}, \kv{ejes}, \kv{enlace}.
+\item Cada 15~s llega un comentario \kv{: ka} para que la conexi\'on no se cierre por inactividad.
+\end{enumerate}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Ruta} & \textbf{Respuesta} \\\midrule
+\kv{/} y ficheros de \kv{web/} & La p\'agina, sin listado de directorios. \\
+\kv{/events} & Flujo SSE: un \kv{snapshot} y luego eventos. \\
+\kv{/img/<nombre>.jpg} & Una foto de la carpeta de im\'agenes. \\
+\kv{/api/estado} & El mismo \kv{snapshot} en JSON, para depurar (y el estado de los conductos si est\'an activos). \\\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{El \kv{Hub}: el reparto}
+\kv{hub.py} recibe una copia de cada mensaje de HALCON y su respuesta (\kv{desde\_vcp}) y los de la telemetr\'ia, los traduce a eventos, actualiza los contadores y los reparte. Cada navegador tiene su \textbf{cola propia} (m\'aximo 200 eventos, 20 navegadores): si uno va lento se le descartan los eventos m\'as viejos, de modo que nunca frena al servidor ni a los dem\'as.
+
+\begin{idea}[Regla de oro: la web nunca puede romper el camino HALCON--robot]
+En \kv{vcp.py}, el aviso a la web va dentro de un \kv{try/except}: si algo falla all\'i, se registra y HALCON recibe igualmente su respuesta. Con \kv{--web-puerto 0} el servidor funciona sin web, y hay una prueba autom\'atica que lo comprueba.
+\end{idea}
+
+%-----------------------------------------------------------------------
+\section{Hilos: qu\'e ocurre a la vez}
+El servidor hace varias cosas a la vez, cada una en su hilo:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Hilo} & \textbf{Qu\'e hace} \\\midrule
+Principal & Atiende las conexiones de HALCON (\kv{ThreadingTCPServer}: un hilo por conexi\'on). \\
+Telemetr\'ia & Lee \kv{ESTADO\_G4}, los ejes (unas 8 veces por segundo) y las velocidades (unas 2) con su propia conexi\'on al robot. \\
+Web & Servidor HTTP con un hilo por petici\'on; cada navegador conectado a \kv{/events} ocupa uno. \\
+Conductos (opcional) & Un hilo de aceptaci\'on por conducto, m\'as uno por cada pasarela conectada. \\\bottomrule
+\end{tabularx}
+\end{center}
+Para que no se pisen: \kv{Puente} tiene un \kv{Lock} (``un mensaje de HALCON cada vez''), \kv{Kvp} tiene otro (``una petici\'on al robot cada vez'') y el \kv{Hub} protege su estado con un tercero.
+
+La telemetr\'ia es ``educada'' con el robot: si no responde, espera antes de reintentar; si el controlador rechaza una variable (el KRC4 real rechaza \kv{\$VEL\_AXIS\_ACT}), la deja de pedir tras tres fallos.
+
+%-----------------------------------------------------------------------
+\section{Seguridad y robustez en una tabla}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm} X@{}}
+\toprule
+\textbf{Riesgo} & \textbf{Defensa} \\\midrule
+Cualquier equipo manda \'ordenes al robot & \kv{--halcon-ip}: solo se acepta HALCON desde esas IP; si se abre a la red sin lista, avisa en el log. \\
+L\'ineas enormes o basura & L\'imite de 8192 bytes por l\'inea; la l\'inea mala se descarta sin cerrar la conexi\'on. \\
+Rutas con \kv{..} o nombres raros & \kv{web.py} solo sirve ficheros dentro de su carpeta; todo lo dem\'as es 404 sin pistas (hay pruebas con rutas maliciosas). \\
+Dato del robot viejo & \kv{edad\_ms} y fase \kv{DESCONOCIDO}: nunca se usa el \'ultimo valor como si fuera actual. \\
+Una orden dos veces & \kv{seq} + respuesta memorizada. \\
+Orden con el robot no listo & \kv{nak} con motivo, nunca silencio. \\
+La web da problemas & Aislada con \kv{try/except}; cola por navegador con descarte. \\
+Im\'agenes maliciosas & Nombre con expresi\'on regular, cabecera JPEG, 8~MB m\'aximo. \\\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Lo que todav\'ia no hay:} cifrado. Todo viaja en claro. El dise\~no de Redes (\kv{docs/contratos.md}) prev\'e TLS entre las pasarelas y el servidor; ver secci\'on siguiente.
+
+%-----------------------------------------------------------------------
+\section{Los conductos de Redes y el futuro}
+Adem\'as del camino HALCON--robot, el servidor tiene \kv{conductos.py}, el esqueleto del dise\~no de Redes: dos puertos donde se conectar\'an la \textbf{pasarela de visi\'on} y la \textbf{pasarela del robot}, ambas como clientes TLS (as\'i ninguna zona abre puertos de entrada). Hoy solo mantiene el estado de cada enlace (conectado, \'ultimo mensaje, bytes) y reenv\'ia bytes de un conducto al otro.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\node[caja] (hal) {HALCON};
+\node[caja,right=12mm of hal] (pv) {pasarela-V};
+\node[cajan,right=22mm of pv,minimum height=15mm] (srv) {servidor\\intermedio};
+\node[caja,right=22mm of srv] (pr) {pasarela-R};
+\node[caja,right=12mm of pr] (rob) {KRC4};
+\draw[doble] (hal)--(pv) node[et,above=1mm]{VCP/1};
+\draw[doble] (pv)--(srv) node[et,above=1mm]{TLS};
+\draw[doble] (srv)--(pr) node[et,above=1mm]{TLS};
+\draw[doble] (pr)--(rob) node[et,above=1mm]{KVP};
+\end{tikzpicture}
+\caption{Objetivo final de Redes. Hoy el servidor habla directamente con HALCON y el KRC4; las pasarelas y el TLS est\'an pendientes.}
+\end{figure}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Pendiente} & \textbf{Detalle} \\\midrule
+TLS mutuo & Certificados propios (\kv{src/pki/}); el servidor envolver\'a cada conexi\'on con el m\'odulo \kv{ssl}. HALCON no habla TLS: ir\'a por un tramo local hasta la pasarela-V. \\
+\kv{src/proto} & Librer\'ia com\'un de mensajes (longitud + JSON) de \kv{docs/contratos.md}. \\
+Pasarela-V y pasarela-R & Traducir VCP/1 y \kv{ESTADO\_G4} a los mensajes \kv{PIECE\_RESULT}, \kv{ORDER}, \kv{ORDER\_DONE}\ldots \\\bottomrule
+\end{tabularx}
+\end{center}
+
+%-----------------------------------------------------------------------
+\section{Pru\'ebalo t\'u mismo}
+\begin{pruebalo}[Sin robot ni HALCON: hablar con el servidor a mano]
+En una terminal, el robot falso y el servidor:
+\begin{lstlisting}
+python3 src/sims/kvp_falso.py --modo g4pbl2 --puerto 7000 &
+python3 src/server --kvp-host 127.0.0.1 --modo g4pbl2 --var-clase ""
+\end{lstlisting}
+En otra terminal, hazte pasar por HALCON:
+\begin{lstlisting}
+nc 127.0.0.1 5600
+{"t":"hello","seq":1,"ts":"x","v":1}
+{"t":"get_estado","seq":2,"ts":"x"}
+\end{lstlisting}
+Cuando la fase sea \kv{EN\_POSICION}, ordena un giro:
+\begin{lstlisting}
+{"t":"cmd","seq":3,"ts":"x","pieza":"p1","cmd":"ROTAR","grados":15}
+\end{lstlisting}
+Mira c\'omo cambia el \kv{seq\_hecho} en el siguiente \kv{get\_estado}. Abre \kv{http://localhost:8081} y ver\'as c\'omo reacciona la p\'agina.
+\end{pruebalo}
+
+\begin{pruebalo}[Lanzar las pruebas autom\'aticas]
+\begin{lstlisting}
+python3 tests/servidor/test_puente_g4.py
+python3 tests/servidor/test_puente.py
+python3 tests/servidor/test_web.py
+\end{lstlisting}
+Usan el robot y el HALCON falsos y deben acabar en ``todo PASS''.
+\end{pruebalo}
+
+\begin{pruebalo}[Ver qu\'e pasa por dentro]
+A\~nade \kv{--depurar --log-dir logs} al arrancar el servidor: se escribe un fichero \kv{logs/puente\_<fecha>.log} con cada mensaje de HALCON, cada lectura y escritura al robot con su tiempo, las peticiones web y los errores del navegador. Es temporal: quitarlo cuando ya no haga falta.
+\end{pruebalo}
+
+\subsection*{Arranque t\'ipico en el laboratorio}
+\begin{lstlisting}
+# HALCON y servidor en el mismo PC
+python src\server --kvp-host IP_KRC4 --modo g4pbl2 --var-clase ""
+# HALCON en un PC y el servidor en el portatil
+python3 src/server --kvp-host IP_KRC4 --modo g4pbl2 --var-clase "" \
+   --host 0.0.0.0 --halcon-ip IP_PC --recibir-imagenes
+python src\vision_gw\enviar_imagenes.py --destino IP_PORTATIL:5600 --carpeta halcon\imagenes
+\end{lstlisting}
+
+%-----------------------------------------------------------------------
+\section{Si algo falla}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{5.2cm} X@{}}
+\toprule
+\textbf{S\'intoma} & \textbf{Causa probable y qu\'e hacer} \\\midrule
+\kv{nak} con \kv{no\_listo} & El robot no tiene la pieza presentada (\kv{ESTADO\_G4}$\neq$1). Esperar a \kv{EN\_POSICION} antes de ordenar. \\
+\kv{nak} con \kv{parametro} & Giro distinto de 15\textdegree{} o clase fuera de 0--4 y 9. \\
+\kv{nak} con \kv{enlace\_robot} & KukaVarProxy no responde: IP, puerto 7000 y cable. \\
+Fase \kv{DESCONOCIDO} & No se puede leer el robot (o dato viejo). Probar \kv{src/server/probar\_kvp.py IP}. \\
+La web no abre desde otro equipo & Cortafuegos del portatil: abrir el 8081 desde la red del laboratorio. \\
+La web no muestra fotos con HALCON en otro PC & El PC no manda las im\'agenes: \kv{enviar\_imagenes.py} en marcha y servidor con \kv{--recibir-imagenes --halcon-ip}. \\
+El servidor no arranca: puerto ocupado & Hay otro servidor abierto; cerrarlo o cambiar \kv{--puerto}. \\
+Los ejes del modelo 3D no se mueven & \kv{src/server/probar\_ejes.py IP} debe imprimir 6 n\'umeros; si no, el formato de \kv{\$AXIS\_ACT} no se interpreta (ver el log \kv{--depurar}). \\\bottomrule
+\end{tabularx}
+\end{center}
+
+%-----------------------------------------------------------------------
+\section{Preguntas de repaso}
+\begin{enumerate}
+\item \textquestiondown Por qu\'e el servidor tiene que \emph{leer} variables del robot adem\'as de escribirlas?
+\item \textquestiondown Qu\'e diferencia hay entre que el robot acepte una orden (\kv{ack}) y que la termine (\kv{seq\_hecho})?
+\item \textquestiondown Qu\'e pasa si el \kv{ack} de un giro se pierde y HALCON reenv\'ia la orden?
+\item \textquestiondown Por qu\'e las im\'agenes no viajan dentro del mensaje \kv{imagen}?
+\item \textquestiondown Por qu\'e el PC de HALCON \emph{env\'ia} las im\'agenes en vez de que el servidor las pida?
+\item \textquestiondown C\'omo garantiza el servidor que una web lenta o rota no afecta al robot?
+\item \textquestiondown Qu\'e valores de \kv{ESTADO\_G4} puede escribir el servidor, y cu\'ando?
+\item \textquestiondown Qu\'e falta para que el dise\~no cumpla el objetivo de Redes?
+\end{enumerate}
+
+\subsection*{Respuestas}
+\begin{enumerate}
+\item Porque el robot no avisa: la \'unica forma de saber que acab\'o es observar sus variables.
+\item \kv{ack} = orden escrita y aceptada. \kv{seq\_hecho} = el robot volvi\'o al estado de reposo tras ejecutarla.
+\item El servidor reconoce el \kv{seq} repetido y devuelve la misma respuesta sin mover otra vez al robot.
+\item VCP/1 es texto en l\'inea y no admite binario; el mensaje lleva el nombre del fichero y la foto se pide por HTTP.
+\item El cortafuegos del PC descarta conexiones entrantes; una conexi\'on saliente por el 5600 s\'i est\'a permitida.
+\item El aviso a la web va en un \kv{try/except}, cada navegador tiene cola propia con descarte, y la telemetr\'ia usa otra conexi\'on al robot.
+\item Solo 2, 3 o 4, y solo cuando \kv{ESTADO\_G4} vale 1. El robot escribe 0 y 1.
+\item TLS mutuo, \kv{src/proto}, y las pasarelas de visi\'on y de robot (ver secci\'on de los conductos).
+\end{enumerate}
+
+\end{document}
