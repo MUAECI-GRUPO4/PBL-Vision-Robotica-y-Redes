@@ -20,6 +20,24 @@
   --part: #e8edf2;
   --grid: rgba(255,255,255,0.035);
   --shadow: none;
+  /* escena */
+  --suelo: #1e2227;
+  --suelo-linea: rgba(255,255,255,0.045);
+  --valla: #59626c;
+  --alu: #a9b2bb;
+  --alu-osc: #626b75;
+  --banda: #111316;
+  --banda-marca: #2c3136;
+  --mesa: #2f353b;
+  --kuka: #f07a1a;
+  --kuka-claro: #ffae6b;
+  --kuka-osc: #a94f0a;
+  --junta: #2b2f34;
+  --junta-borde: #565e67;
+  --pieza: #d8dee4;
+  --pieza-borde: #7d8791;
+  --zona: #e0a42e;
+  --no-usada: #8d97a1;
 }
 [data-theme="light"] {
   --bg: #e9ecef;
@@ -38,6 +56,23 @@
   --part: #ffffff;
   --grid: rgba(0,0,0,0.045);
   --shadow: 0 1px 2px rgba(0,0,0,0.06);
+  --suelo: #dde2e6;
+  --suelo-linea: rgba(0,0,0,0.06);
+  --valla: #7f8994;
+  --alu: #c3cad1;
+  --alu-osc: #78838e;
+  --banda: #2a2e33;
+  --banda-marca: #474d54;
+  --mesa: #5a636c;
+  --kuka: #f07a1a;
+  --kuka-claro: #ffb67a;
+  --kuka-osc: #b9590d;
+  --junta: #33383e;
+  --junta-borde: #1f2327;
+  --pieza: #f4f6f8;
+  --pieza-borde: #6b7682;
+  --zona: #c48a12;
+  --no-usada: #6f7a85;
 }
 
 * { box-sizing: border-box; }
@@ -95,7 +130,7 @@ body {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 12px;
 }
-.views { display: grid; grid-template-rows: 1.35fr 1fr; gap: 12px; min-height: 0; }
+.views { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
 .side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .panel {
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
@@ -166,54 +201,89 @@ body {
 .footer .grow { flex: 1; }
 
 /* ---------- escena SVG ---------- */
+/* Planta y alzado a escala (mm). Colores "reales" contenidos: naranja KUKA para el robot,
+   aluminio y negro para el equipo, rojo/verde solo en las pilas y en el resultado. */
+.st-kuka-osc { stop-color: var(--kuka-osc); }
+.st-kuka { stop-color: var(--kuka); }
+.st-kuka-claro { stop-color: var(--kuka-claro); }
+.st-alu-osc { stop-color: var(--alu-osc); }
+.st-alu-claro { stop-color: var(--alu); }
+.rayado { stroke: var(--no-usada); stroke-width: 3; opacity: .35; }
+
 .grid-line { stroke: var(--grid); stroke-width: 2; }
-.floor { stroke: var(--line-2); stroke-width: 3; }
-.reach { fill: none; stroke: var(--line-2); stroke-width: 2; stroke-dasharray: 10 10; }
-.equip { fill: var(--panel-2); stroke: var(--line-2); stroke-width: 3; }
-.belt { fill: var(--panel-2); stroke: var(--line-2); stroke-width: 3; }
-.belt-mark { stroke: var(--line-2); stroke-width: 3; fill: none; }
-.label { fill: var(--muted); font-size: 34px; font-weight: 600; letter-spacing: 2px; }
-.label-sm { fill: var(--muted); font-size: 30px; font-weight: 600; letter-spacing: 1px; }
-.bin.ok { stroke: var(--ok); }
-.bin.nok { stroke: var(--nok); }
-.bin-count { font-size: 52px; font-weight: 700; font-family: Consolas, monospace; }
-.bin-count.ok { fill: var(--ok); }
-.bin-count.nok { fill: var(--nok); }
-.stack.ok { fill: var(--ok); opacity: .55; }
-.stack.nok { fill: var(--nok); opacity: .55; }
+.suelo { fill: var(--suelo); }
+.suelo-linea { stroke: var(--suelo-linea); stroke-width: 2; }
+.suelo-corte { fill: var(--suelo); }
+.floor { stroke: var(--line-2); stroke-width: 4; }
+.valla { fill: none; stroke: var(--valla); stroke-width: 6; stroke-dasharray: 2 10; stroke-linecap: round; }
+.valla-poste { fill: var(--valla); }
+.zona { fill: var(--zona); fill-opacity: .035; stroke: var(--zona); stroke-opacity: .55; stroke-width: 3; stroke-dasharray: 18 12; }
+.no-usada-fondo { fill: none; stroke: var(--no-usada); stroke-opacity: .22; stroke-width: 3; stroke-dasharray: 10 8; }
+.no-usada { fill: url(#pRayado); stroke: var(--no-usada); stroke-opacity: .5; stroke-width: 3; stroke-dasharray: 10 8; }
+.label { fill: var(--muted); font-size: 30px; font-weight: 600; letter-spacing: 2px; }
+.label-sm { fill: var(--muted); font-size: 26px; font-weight: 600; letter-spacing: 1px; }
+.label-tenue { fill: var(--no-usada); opacity: .8; font-size: 22px; font-weight: 600; letter-spacing: 1.5px; }
+.label-banda { fill: #c9d1d9; opacity: .55; font-size: 26px; font-weight: 700; letter-spacing: 8px; }
 
-.robot-base { fill: var(--panel-2); stroke: var(--metal); stroke-width: 4; }
-.link { stroke: var(--metal); stroke-width: 22; stroke-linecap: round; fill: none; }
-.link-2 { stroke: var(--metal-2); stroke-width: 16; stroke-linecap: round; fill: none; }
-.joint { fill: var(--bg); stroke: var(--metal-2); stroke-width: 4; }
-.gripper { fill: none; stroke: var(--metal-2); stroke-width: 6; stroke-linecap: round; }
-.part { fill: var(--part); stroke: var(--metal); stroke-width: 3; }
-.part.ok { fill: var(--ok); stroke: var(--ok); }
-.part.nok { fill: var(--nok); stroke: var(--nok); }
-.part-mark { stroke: var(--metal); stroke-width: 4; }
-.nodata .link, .nodata .link-2, .nodata .joint { stroke: var(--line-2); }
+/* equipo */
+.alu { fill: url(#gAlu); stroke: var(--alu-osc); stroke-width: 2; }
+.alu-plano { fill: var(--alu); stroke: var(--alu-osc); stroke-width: 2; }
+.mesa { fill: var(--mesa); stroke: var(--junta-borde); stroke-width: 2; }
+.banda { fill: var(--banda); }
+.banda-marca { stroke: var(--banda-marca); stroke-width: 4; fill: none; }
+.rodillo { fill: var(--alu-osc); stroke: var(--junta-borde); stroke-width: 2; }
+.tope { fill: var(--zona); }
+.pila-marca { fill: none; stroke-width: 3; stroke-dasharray: 6 6; }
+.pila-marca.ok { stroke: var(--ok); }
+.pila-marca.nok { stroke: var(--nok); }
 
-.cam-body { fill: var(--panel-2); stroke: var(--metal); stroke-width: 4; }
-.cam-lens { fill: var(--bg); stroke: var(--metal); stroke-width: 4; }
+/* pieza */
+.pieza { fill: var(--pieza); stroke: var(--pieza-borde); stroke-width: 2.5; }
+.pieza.ok { fill: var(--ok); stroke: var(--ok); }
+.pieza.nok { fill: var(--nok); stroke: var(--nok); }
+.pieza.en-pila { stroke-width: 3; }
+.pieza.en-pila.ok { fill: var(--ok); fill-opacity: .35; stroke: var(--ok); }
+.pieza.en-pila.nok { fill: var(--nok); fill-opacity: .35; stroke: var(--nok); }
+.pieza-etiqueta { stroke: var(--junta); stroke-width: 7; stroke-linecap: round; }
+.pieza-agujero { fill: var(--bg); stroke: var(--pieza-borde); stroke-width: 2; }
+
+/* robot KUKA */
+.kr-naranja { fill: url(#gKuka); stroke: var(--kuka-osc); stroke-width: 2; }
+.kr-naranja-plano { fill: var(--kuka); stroke: var(--kuka-osc); stroke-width: 2; }
+.kr-base { fill: var(--junta); stroke: var(--junta-borde); stroke-width: 3; }
+.kr-junta { fill: var(--junta); stroke: var(--junta-borde); stroke-width: 3; }
+.kr-tapa { fill: var(--kuka-osc); }
+.kr-motor { fill: var(--junta); stroke: var(--junta-borde); stroke-width: 2; }
+.kr-brida { fill: var(--alu); stroke: var(--alu-osc); stroke-width: 2; }
+.kr-pinza { fill: var(--junta); stroke: var(--junta-borde); stroke-width: 2; }
+.kr-dedo { fill: url(#gAlu); stroke: var(--alu-osc); stroke-width: 1.5; }
+.nodata .kr-naranja, .nodata .kr-naranja-plano { fill: var(--line-2); stroke: var(--line-2); }
+
+/* cámara */
+.cam-body { fill: var(--junta); stroke: var(--junta-borde); stroke-width: 3; }
+.cam-lens { fill: url(#gAlu); stroke: var(--alu-osc); stroke-width: 2; }
+.cam-vidrio { fill: var(--bg); stroke: var(--alu-osc); stroke-width: 2; }
 .cam-fov { fill: var(--accent); opacity: 0; stroke: none; }
 .cam-led { fill: var(--line-2); }
-.camera.armed .cam-body, .camera.armed .cam-lens { stroke: var(--accent); }
-.camera.armed .cam-fov { opacity: .08; }
+.camera.armed .cam-body { stroke: var(--accent); }
+.camera.armed .cam-fov { opacity: .1; }
 .camera.armed .cam-led { fill: var(--accent); }
 /* Cámara pidiendo imágenes: parpadeo encendido/apagado sin transición (muy barato). */
 .camera.flash .cam-fov { animation: flash .5s linear infinite; }
-.camera.flash .cam-led, .camera.flash .cam-lens { animation: flashFill .5s linear infinite; }
+.camera.flash .cam-led, .camera.flash .cam-vidrio { animation: flashFill .5s linear infinite; }
 .camera.flash .cam-body { stroke: var(--accent); }
-@keyframes flash { 0%, 49% { opacity: .38; } 50%, 100% { opacity: .04; } }
+@keyframes flash { 0%, 49% { opacity: .4; } 50%, 100% { opacity: .05; } }
 @keyframes flashFill { 0%, 49% { fill: var(--accent); } 50%, 100% { fill: var(--bg); } }
 
 @media (prefers-reduced-motion: reduce) {
   .camera.flash .cam-fov { animation: none; opacity: .3; }
-  .camera.flash .cam-led, .camera.flash .cam-lens { animation: none; fill: var(--accent); }
+  .camera.flash .cam-led, .camera.flash .cam-vidrio { animation: none; fill: var(--accent); }
 }
 
+@media (max-width: 1300px) {
+  .views { grid-template-columns: 1fr; }
+  .view svg { height: 46vh; }
+}
 @media (max-width: 1100px) {
   .layout { grid-template-columns: 1fr; }
-  .views { grid-template-rows: auto auto; }
-  .view svg { height: 42vh; }
 }

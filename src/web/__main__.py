@@ -62,7 +62,7 @@ def main():
 
     monitor = MonitorCelda(fuente, variable, modo, periodo_s, info={
         "celda": "Celda robot · Inspección por visión",
-        "robot": "KUKA KR2",
+        "robot": "KUKA KR 4",
         "origen": origen,
     })
 

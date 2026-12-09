@@ -7,12 +7,27 @@
   <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
+  <!-- Degradados y tramas compartidos por las dos vistas -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="gKuka" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" class="st-kuka-osc"/><stop offset="0.38" class="st-kuka-claro"/>
+        <stop offset="0.62" class="st-kuka"/><stop offset="1" class="st-kuka-osc"/>
+      </linearGradient>
+      <linearGradient id="gAlu" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" class="st-alu-osc"/><stop offset="0.45" class="st-alu-claro"/><stop offset="1" class="st-alu-osc"/>
+      </linearGradient>
+      <pattern id="pRayado" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="28" class="rayado"/>
+      </pattern>
+    </defs>
+  </svg>
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <div class="brand-title" id="celda">Celda robot</div>
-        <div class="brand-sub" id="robot">KUKA KR2 · Inspección por visión</div>
+        <div class="brand-sub" id="robot">KUKA KR 4 · Inspección por visión</div>
       </div>
     </div>
     <div class="topbar-right">
@@ -29,12 +44,12 @@
   <main class="layout">
     <section class="views">
       <div class="panel view">
-        <div class="panel-head"><span>VISTA SUPERIOR</span><span class="muted">X / Y</span></div>
-        <svg id="vistaSuperior" viewBox="-720 -560 1440 1240" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="panel-head"><span>VISTA SUPERIOR</span><span class="muted">X / Y · mm</span></div>
+        <svg id="vistaSuperior" viewBox="-760 -700 1520 1390" preserveAspectRatio="xMidYMid meet"></svg>
       </div>
       <div class="panel view">
-        <div class="panel-head"><span>VISTA FRONTAL</span><span class="muted">X / Z</span></div>
-        <svg id="vistaFrontal" viewBox="-720 -760 1440 840" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="panel-head"><span>VISTA FRONTAL</span><span class="muted">X / Z · mm</span></div>
+        <svg id="vistaFrontal" viewBox="-760 -840 1520 900" preserveAspectRatio="xMidYMid meet"></svg>
       </div>
     </section>
 
