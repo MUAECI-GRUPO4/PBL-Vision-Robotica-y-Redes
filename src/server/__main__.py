@@ -122,7 +122,7 @@ def main():
     if a.web_puerto:
         config = Path(a.config) if a.config else primera_existente(DATOS / "halcon" / "config" / "vision.json", DATOS / "config" / "vision.json")
         disco, paso = leer_disco(config)
-        hub = Hub(disco, paso, depurar=depuracion.activo())
+        hub = Hub(disco, paso, depurar=depuracion.activo(), datos=Path(a.log_dir) if a.log_dir else DATOS / "logs")
         servidor_web, motivo = web.arrancar(a.web_host, a.web_puerto, hub, AQUI / "web", imagenes, esperar_imagen=a.recibir_imagenes)
         if servidor_web is None:
             log(f"web: no arranca en {a.web_host}:{a.web_puerto} ({motivo}); el puente sigue sin página")

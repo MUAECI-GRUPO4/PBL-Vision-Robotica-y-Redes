@@ -73,7 +73,7 @@ def main():
     time.sleep(0.5)
     procs.append(subprocess.Popen([sys.executable, str(SERVIDOR), "--modo", "g4pbl2", "--puerto", str(pp),
                                    "--kvp-host", "127.0.0.1", "--kvp-puerto", str(kp), "--web-puerto", str(wp),
-                                   "--web-host", "127.0.0.1", "--imagenes", str(imagenes), "--config", str(cfg)],
+                                   "--web-host", "127.0.0.1", "--imagenes", str(imagenes), "--config", str(cfg), "--log-dir", str(tmp / "logs")],
                                   stdout=subprocess.DEVNULL))
     time.sleep(1.0)
     try:
@@ -140,6 +140,10 @@ def main():
         s, tipo, cuerpo = get(wp, "/api/estado")
         api = json.loads(cuerpo)
         check("/api/estado: JSON con kpi y suscriptores", s == 200 and api["kpi"]["piezas"] == 1 and api["suscriptores"] >= 2)
+        s, tipo, cuerpo = get(wp, "/api/historial")
+        hist = json.loads(cuerpo)
+        check("/api/historial: la pieza terminada con sus vistas", s == 200 and len(hist) == 1 and hist[0]["pieza"] == fin[0]["pieza"] and len(hist[0]["detalle"]) == 24)
+        check("historial.jsonl y eventos.jsonl en --log-dir", (tmp / "logs" / "historial.jsonl").is_file() and (tmp / "logs" / "eventos.jsonl").is_file())
         if (SERVIDOR / "web" / "index.html").exists():
             s, tipo, cuerpo = get(wp, "/")
             check("/ sirve index.html", s == 200 and tipo.startswith("text/html") and b"<html" in cuerpo.lower())

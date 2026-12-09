@@ -4,6 +4,7 @@ El puente llama a `desde_vcp` con cada mensaje de HALCON y su respuesta; `Teleme
 Los navegadores se suscriben a una cola propia: si uno va lento se le descartan eventos viejos y nunca frena al puente.
 Contrato de eventos: docs/PROTOCOLO_VCP.md, sección 10.
 """
+import json
 import queue
 import re
 import threading
@@ -34,8 +35,28 @@ def url_img(ruta):
     return f"/img/{nombre}" if nombre else ""
 
 
+def leer_jsonl(ruta, maximo):
+    """Últimos `maximo` registros válidos de un .jsonl (en orden de escritura); [] si no existe."""
+    if not ruta or not ruta.is_file():
+        return []
+    try:
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            lineas = f.readlines()[-maximo:]
+    except OSError:
+        return []
+    regs = []
+    for l in lineas:
+        try:
+            reg = json.loads(l)
+        except ValueError:
+            continue
+        if isinstance(reg, dict):
+            regs.append(reg)
+    return regs
+
+
 class Hub:
-    def __init__(self, disco=None, grados_paso=15.0, max_eventos=200, depurar=False):
+    def __init__(self, disco=None, grados_paso=15.0, max_eventos=200, depurar=False, datos=None):
         self.lock = threading.Lock()
         self.subs = set()
         self.enlace = {"halcon": False, "robot": False}
@@ -46,11 +67,31 @@ class Hub:
         self.pieza = None
         self.ultimas = deque(maxlen=20)
         self.kpi = {"piezas": 0, "buenas": 0, "malas": 0, "ultimo_ms": 0}
-        self.eventos = deque(maxlen=max_eventos)
+        self.historial = datos / "historial.jsonl" if datos else None
+        self.log_eventos = datos / "eventos.jsonl" if datos else None
+        self.eventos = deque(leer_jsonl(self.log_eventos, max_eventos), maxlen=max_eventos)
         self.disco = disco
         self.grados_paso = grados_paso
         self.depurar = depurar
         self.conductos = None
+
+    def leer_historial(self, maximo=2000):
+        """Últimas `maximo` piezas terminadas (más reciente primero), leídas de historial.jsonl."""
+        return leer_jsonl(self.historial, maximo)[::-1]
+
+    def _guardar_historial(self, ev):
+        detalle = list(self.pieza["vistas"]) if self.pieza and self.pieza["pieza"] == ev["pieza"] else []
+        self._anexar(self.historial, {**ev, "ts": ts(), "detalle": detalle})
+
+    def _anexar(self, ruta, reg):
+        if not ruta:
+            return
+        try:
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            with open(ruta, "a", encoding="utf-8") as f:
+                f.write(json.dumps(reg) + "\n")
+        except OSError as e:
+            depuracion.reg("web", f"no se pudo escribir {ruta.name}: {e}")
 
     def estado_conductos(self):
         return {"conductos": self.conductos.estado()} if self.conductos else {}
@@ -100,6 +141,7 @@ class Hub:
     def _evento(self, nivel, origen, texto, pieza=""):
         ev = {"t": "evento", "nivel": nivel, "origen": origen, "texto": texto, "pieza": pieza, "ts": ts()}
         self.eventos.append(ev)
+        self._anexar(self.log_eventos, ev)
         self._publicar(ev)
 
     def _cambiar_enlace(self, clave, valor):
@@ -182,6 +224,7 @@ class Hub:
         self.ultimas.append(ev)
         if self.pieza is not None and self.pieza["pieza"] == ev["pieza"]:
             self.pieza["fin"] = ev
+        self._guardar_historial(ev)
         self._publicar(ev)
 
     def _cmd(self, msg, resp):

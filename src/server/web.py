@@ -77,6 +77,8 @@ class Manejador(BaseHTTPRequestHandler):
                 return self.eventos()
             if ruta == "/api/estado":
                 return self.responder(200, "application/json", json.dumps({**self.server.hub.snapshot(), "suscriptores": self.server.hub.suscriptores(), **self.server.hub.estado_conductos()}).encode("utf-8"))
+            if ruta == "/api/historial":
+                return self.responder(200, "application/json", json.dumps(self.server.hub.leer_historial()).encode("utf-8"))
             if ruta.startswith("/img/"):
                 nombre = ruta[5:]
                 if not FICHERO.match(nombre):

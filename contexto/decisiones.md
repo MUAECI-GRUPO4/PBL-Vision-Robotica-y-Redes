@@ -12,3 +12,5 @@ Formato: `AAAA-MM-DD · decisión · motivo · quién`.
 - 2026-12-04 · Servidor intermedio unificado en `src/server` (puente HALCON–KRC4 + web + conductos de Redes en un proceso); `vision/puente/` desaparece · una sola pieza que defender y que Redes pueda ampliar con TLS y pasarelas · godzilin.
 - 2026-12-04 · Se elimina la vía de imágenes por el 8082 (`servidor_imagenes.py`, `--imagenes-url`) · `img_push` por el 5600 hace lo mismo sin abrir puertos · godzilin.
 - 2026-12-04 · Módulos del servidor con imports planos y `python3 src/server` (no `-m`) · funciona igual con el Python embebido de Windows · godzilin.
+- 2026-12-04 · Web rehecha con criterios ISA-101 (fondo gris, color solo para NOK/alarma, forma además de color), 5 pantallas y ficha de pieza imprimible · trazabilidad de cada pieza (resultado, serie, vistas, disco) y lectura clara en laboratorio · godzilin.
+- 2026-12-04 · Historial y eventos persistidos en JSONL dentro de `--log-dir`, sin base de datos ni librerías · solo biblioteca estándar y sobrevive a reinicios · godzilin.

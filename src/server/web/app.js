@@ -4,6 +4,9 @@ import URDFLoader from './vendor/urdf-loader/URDFLoader.js';
 import { construirEscena } from './escena.js';
 import { crearPieza, crearPinza, crearManguera, accesoriosRobot, DISCO_ALTO, DISCO_RADIO, PUNTA_A_BASE } from './piezas.js';
 import { crearFisica } from './fisica.js';
+import { alTerminarPieza } from './historial.js';
+import { actualizar as actualizarGraficos } from './graficos.js';
+import './nav.js';
 
 let depurar = false;
 const pendientes = [];
@@ -48,7 +51,6 @@ const el = {
   hdrCiclo: $('hdr-ciclo'),
   hdrReloj: $('hdr-reloj'),
   avisoConexion: $('aviso-conexion'),
-  btnTema: $('btn-tema'),
   veredicto: $('veredicto'),
   visorWrap: $('visor-wrap'),
   cRobot: $('c-robot'),
@@ -77,6 +79,8 @@ const el = {
   discoHalconBox: $('disco-halcon-box'),
   discoHalconImg: $('disco-halcon-img'),
   eventosCount: $('eventos-count'),
+  navAlarmas: $('nav-alarmas'),
+  evFiltro: $('ev-filtro'),
   listaEventos: $('lista-eventos'),
   ejesOut: Array.from({ length: 6 }, (_, i) => $(`eje-${i}`)),
   velOut: Array.from({ length: 6 }, (_, i) => $(`vel-${i}`)),
@@ -100,6 +104,7 @@ const estado = {
   discoListo: false,
   colaDisco: Promise.resolve(),
   eventos: [],
+  filtroNivel: '',
   gradosPaso: 15
 };
 
@@ -108,7 +113,7 @@ renderer.setPixelRatio(devicePixelRatio);
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x14171c);
+scene.background = new THREE.Color(0xdcdcdc);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 50);
 camera.position.set(1.4, -4.3, 2.6);
@@ -219,34 +224,11 @@ function actualizarMano(fase, g4) {
   if (!conPieza) soltadaPorPose = false;
 }
 
-function aplicarTema(tema) {
-  const claro = tema === 'claro';
-  document.documentElement.dataset.tema = claro ? 'claro' : 'oscuro';
-  el.btnTema.textContent = claro ? 'Tema oscuro' : 'Tema claro';
-  scene.background.setHex(claro ? 0xdde5ef : 0x14171c);
-  localStorage.setItem('tema', claro ? 'claro' : 'oscuro');
-}
-
-aplicarTema(localStorage.getItem('tema') === 'claro' ? 'claro' : 'oscuro');
-el.btnTema.onclick = () => {
-  aplicarTema(document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro');
-};
-
 function actualizarReloj() {
   el.hdrReloj.textContent = new Date().toLocaleTimeString('es-ES');
 }
 actualizarReloj();
 setInterval(actualizarReloj, 1000);
-
-const panelRobot = document.getElementById('panel-robot');
-const btnAmpliar = document.getElementById('btn-ampliar');
-function ampliar(si) {
-  panelRobot.classList.toggle('ampliado', si);
-  btnAmpliar.textContent = si ? 'Reducir' : 'Ampliar';
-}
-btnAmpliar.addEventListener('click', () => ampliar(!panelRobot.classList.contains('ampliado')));
-document.addEventListener('keydown', e => { if (e.key === 'Escape') ampliar(false); });
-if (new URLSearchParams(location.search).has('grande')) ampliar(true);
 
 let robot = null;
 new URDFLoader().load('./kr16/kr16_2.urdf', r => {
@@ -314,6 +296,7 @@ renderer.setAnimationLoop(ahora => {
   fisica.paso(dtp);
   gestionarMano();
   if (manguera) manguera.actualizar(dtp);
+  if (el.visorWrap.offsetParent === null) return;
   controls.update();
   renderer.render(scene, camera);
 });
@@ -585,20 +568,31 @@ function horaCorta(ts) {
 }
 
 function renderEventos() {
+  const alarmas = estado.eventos.filter(x => x.nivel === 'WARN' || x.nivel === 'ERROR').length;
+  el.navAlarmas.textContent = alarmas;
+  el.navAlarmas.classList.toggle('oculto', alarmas === 0);
+  const lista = estado.eventos.filter(x => !estado.filtroNivel || x.nivel === estado.filtroNivel);
   el.listaEventos.innerHTML = '';
-  for (let i = estado.eventos.length - 1; i >= 0; i--) {
-    const item = estado.eventos[i];
+  for (let i = lista.length - 1; i >= 0; i--) {
     const li = document.createElement('li');
-    li.className = item.nivel || 'INFO';
+    li.className = lista[i].nivel || 'INFO';
     const ts = document.createElement('span');
     ts.className = 'ts';
-    ts.textContent = horaCorta(item.ts);
+    ts.textContent = horaCorta(lista[i].ts);
     li.appendChild(ts);
-    li.appendChild(document.createTextNode(item.texto));
+    li.appendChild(document.createTextNode(lista[i].texto));
     el.listaEventos.appendChild(li);
   }
-  el.eventosCount.textContent = estado.eventos.length;
+  el.eventosCount.textContent = `${lista.length} / ${estado.eventos.length}`;
 }
+
+el.evFiltro.onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  estado.filtroNivel = b.dataset.v;
+  el.evFiltro.querySelectorAll('button').forEach(x => x.classList.toggle('activo', x === b));
+  renderEventos();
+};
 
 function agregarEvento(item) {
   estado.eventos.push(item);
@@ -684,6 +678,8 @@ function manejarEvento(ev) {
       mostrarFin(ev);
       if (ev.kpi) actualizarKpi(ev.kpi);
       agregarEvento(lineaPiezaFin(ev));
+      alTerminarPieza();
+      if (!document.getElementById('p-resumen').classList.contains('oculto')) actualizarGraficos();
       break;
     case 'evento':
       agregarEvento({

@@ -23,8 +23,9 @@ Guía didáctica con dibujos y ejemplos: `docs/guia_servidor/guia_servidor.pdf` 
 | `vcp.py` | Protocolo VCP/1: `Puente` (modo `v`, variables `V_*`) y `PuenteG4` (modo `g4pbl2`, `ESTADO_G4`); servidor TCP del puerto 5600 y recepción de `img_push` |
 | `kvp.py` | Cliente de KukaVarProxy |
 | `telemetria.py` | Hilo que lee ejes (`$AXIS_ACT`), velocidades y fase del KRC4 para la web |
-| `hub.py` | Estado compartido y reparto de eventos a los navegadores (cola por suscriptor) |
-| `web.py`, `web/` | Servidor HTTP de solo lectura (`/`, `/events`, `/img/<n>.jpg`, `/api/estado`) y la página (robot 3D, física, fotos, disco) |
+| `hub.py` | Estado compartido y reparto de eventos a los navegadores (cola por suscriptor). Persiste `historial.jsonl` (una línea por pieza terminada, con sus vistas) y `eventos.jsonl` en `--log-dir` (def. `logs/`); los eventos se recargan al arrancar |
+| `web.py`, `web/` | Servidor HTTP de solo lectura (`/`, `/events`, `/img/<n>.jpg`, `/api/estado`, `/api/historial`) y la página: 5 pantallas (Resumen, Inspección, Robot, Historial, Eventos) más la ficha de pieza `#pieza/<id>` imprimible; estilo ISA-101 (grises, color solo en NOK/alarma) |
+| `web/nav.js`, `historial.js`, `graficos.js`, `util.js` | Rutas por `#hash`; tabla y ficha con filtros; rendimiento por hora y Pareto en SVG; utilidades |
 | `conductos.py` | Los dos conductos de Redes (visión y robot), esqueleto de la tarea 1.3; TLS pendiente (H3) |
 | `depuracion.py` | Registro temporal `--depurar` |
 | `probar_kvp.py`, `probar_ejes.py` | Comprobar la conexión con el KRC4 sin HALCON |
@@ -45,6 +46,64 @@ En el PC de HALCON: `python src/vision_gw/enviar_imagenes.py --destino IP_SERVID
 
 ## Pruebas
 `python3 tests/servidor/test_puente.py`, `test_puente_g4.py` y `test_web.py` (robot y HALCON falsos; no necesitan hardware ni fotos reales).
+
+## Tiempos medidos
+Medido el 9/12/2026 en simulación (todo en `127.0.0.1` de un portátil, 2 piezas × 24 vistas reales del 26/11, `--depurar`) salvo donde se indica.
+Los tiempos internos salen del registro de `--depurar` (marca al recibir y al responder cada mensaje); el del navegador, de un cliente SSE que anota la hora de llegada.
+
+| Tramo | Tiempo | Notas |
+|---|---|---|
+| Mensaje VCP de HALCON → respuesta del servidor (`hello`, `pieza_ini`, `imagen`, `cmd`, `get_estado`, `pieza_fin`) | < 1 ms (mediana 0 ms, máx. 1 ms) | 1126 `get_estado`, 48 `cmd ROTAR`, 48 `imagen`. Es tiempo dentro del servidor: falta sumar la red del laboratorio, sin medir |
+| Lectura o escritura de una variable por KukaVarProxy | ~4 ms con el KRC4 real (3/12); 0,1 ms con el robot falso | Resumen cada 10 s en el registro (`kvp-resumen`) |
+| Evento al navegador (mensaje `imagen` de HALCON → evento SSE recibido) | mediana 0,7 ms, máx. 1,1 ms | El evento lleva la URL de la imagen, no la imagen |
+| JPEG guardado por HALCON → recibido en el servidor (`img_push`) | mediana 210 ms (150–300 ms) | Lo marca el sondeo de la carpeta cada 0,2 s de `enviar_imagenes.py`, no la red; JPEG de ~20 KB (+33 % en base64) |
+| Navegador pide `/img/<n>.jpg` antes de que llegue | espera hasta 4 s | Solo con `--recibir-imagenes`; después, 404 |
+| Telemetría para el robot 3D | ejes cada 125 ms (8 Hz); `$VEL_ACT` y `$OV_PRO` cada 500 ms (2 Hz) | 843 eventos `ejes` en ~104 s |
+| Una vista (girar 15° + foto) | ~2 s con el robot falso (`--t-giro 2`) | Con HALCON real: OCR 0,25–0,6 s por vista y búsqueda de sello ~20 ms (`vision/docs/HALLAZGOS.md`) |
+| Pieza completa (recoger, 24 vistas, apilar) | ~48 s con el robot falso | Con el robot real, sin medir |
+
+Conclusión: el servidor no es el cuello de botella; el ciclo lo marcan el robot (giros) y el OCR. Para repetir la medida: arrancar como en «Montaje de prueba» con `--depurar` y leer `logs/puente_<fecha>.log`.
+
+## Montaje de prueba
+**Simulación (sin hardware)**, un portátil Linux, cada orden en su terminal:
+```
+python3 src/sims/kvp_falso.py --modo g4pbl2 --puerto 7000                    # robot falso con la trayectoria del KRL
+python3 src/server --modo g4pbl2 --kvp-host 127.0.0.1 --halcon-ip 127.0.0.1 --recibir-imagenes --imagenes /tmp/S --depurar
+python3 src/vision_gw/enviar_imagenes.py --destino 127.0.0.1:5600 --carpeta /tmp/H
+python3 src/sims/halcon_falso.py --puente 127.0.0.1:5600 --imagenes /tmp/H --vistas <carpeta con 24 vistas> --prefijo <prefijo> --piezas 2
+```
+y la web en `http://localhost:8081`. HALCON falso escribe las vistas en una carpeta distinta de la que sirve el servidor, así que las imágenes recorren el mismo camino que con dos equipos.
+Pruebas automáticas: `test_puente.py` 17 PASS, `test_puente_g4.py` 14 PASS, `test_web.py` 57 PASS (9/12).
+
+**Laboratorio:** robot KUKA KR 6/2 de la célula 2 con KRC4 y KukaVarProxy (puerto 7000); PC con HDevelop/HALCON y la cámara Teledyne DALSA Nano-C1280 GigE (1280×1024, mono 8 bits); portátil con el servidor y la web.
+Probado: ciclo completo con cámara y robot reales con el servidor en el PC (2/12) y lectura del KRC4 en solo lectura desde el portátil (3/12).
+Sin probar: HALCON real en el PC con el servidor en el portátil y `enviar_imagenes.py` con HALCON real.
+
+## Cómo viajan las imágenes
+1. HALCON guarda cada vista como `halcon/imagenes/<pieza>_<paso>.jpg` y manda el mensaje VCP `imagen` con la **ruta** (`fichero`), no los bytes.
+2. Si el servidor está en el mismo equipo, lee el JPEG del disco y no hace falta nada más.
+3. Si está en otro equipo, `enviar_imagenes.py` (en el PC de HALCON) mira la carpeta cada 0,2 s y manda cada JPEG nuevo en una línea `img_push` (JSON con el JPEG en base64) por una conexión **saliente** al puerto 5600, el mismo de HALCON.
+   El servidor solo la acepta desde `--halcon-ip`, con nombre simple `.jpg`, ≤ 8 MB y cabecera JPEG (`FF D8`); la guarda en `--imagenes` y responde `ack`.
+4. El hub publica un evento SSE `imagen` con la URL `/img/<nombre>.jpg`, el ángulo y el resultado de esa vista.
+5. El navegador pide la imagen por HTTP. Si todavía no ha llegado, el servidor espera hasta 4 s.
+6. Con las 24 vistas el navegador monta el disco desenrollado (coincide con `disco_montar` de HALCON, diferencia media 2/255); al acabar, `pieza_fin` trae además el disco de HALCON (`<pieza>_disco.jpg`).
+
+Por qué así: el cortafuegos del PC del laboratorio descartaba las conexiones entrantes (la vía antigua por el 8082 daba `timed out`), así que es el PC quien abre la conexión.
+Base64 porque VCP/1 es JSON por líneas; el SSE lleva solo la URL para que un navegador lento no retrase a HALCON.
+
+## Qué usamos y por qué
+- **Solo biblioteca estándar de Python:** el PC del laboratorio usa Python 3.14 embebido de Windows, sin `pip`. Por eso `ThreadingHTTPServer`, `json`, `socket` y `queue`, sin Flask ni WebSockets.
+- **SSE en vez de WebSockets:** los datos solo van del servidor al navegador; es HTTP normal, `EventSource` reconecta solo y no hace falta ninguna librería. Al conectar llega un `snapshot` con el estado y luego los eventos.
+- **Una cola por navegador (200 eventos):** si un navegador va lento se le descartan los eventos viejos; nunca frena al puente ni al robot.
+- **Web de solo lectura:** nada en la página ordena nada al robot. HALCON solo se acepta desde su IP y `/img/` rechaza rutas raras (`..`, `%00`, `CON.jpg`…), comprobado en `test_web.py`.
+- **Un dato viejo nunca pasa por actual:** si el robot no responde, la fase es `DESCONOCIDO` y `edad_ms` crece.
+- **Robot 3D con datos reales:** three.js r187 y `urdf-loader` (copiados en `web/vendor/`, sin CDN: la página funciona sin Internet) con el URDF del KR 16-2 (el KR 6/2 no tiene URDF público; mismo alcance, rotulado «aproximado», sobre una zapata de 43 mm para igualar la altura del hombro).
+  El modelo se mueve solo con `$AXIS_ACT` a 8 Hz, interpolando entre lecturas reales, sin animación inventada.
+- **Escena alineada con el KRL:** `vision/tools/krl_a_puntos.py` convierte los `E6POS` enseñados a ejes con una cinemática propia; la cinta, la cámara y las pilas salen de esos puntos.
+- **Física propia y pequeña (`web/fisica.js`):** discos con gravedad, choque y apilado, cinta a 0,2 m/s que para en el sensor, y la manguera de la pinza como cuerda Verlet de 22 tramos. ~180 líneas frente a una librería de física entera; es solo visual.
+- **Estilo ISA-101:** fondo gris, color solo para NOK y alarmas, estado con forma además de color (● conectado, ▲ sin enlace) y botones de 44 px, para leerse de un vistazo en el laboratorio.
+- **Historial en JSONL** (`historial.jsonl`, `eventos.jsonl`): una línea por pieza o evento, solo se añade, se lee con cualquier editor y sobrevive a reinicios sin base de datos.
+- **Robot y HALCON falsos:** todo el servidor y la web se prueban sin laboratorio; el robot falso recorre la trayectoria del KRL real.
 
 ## Cambios de la unificación (4/12/2026)
 Detalle completo en `vision/docs/ESTADO.md` (sección «4/12: servidor intermedio unificado»). En corto: todo `vision/puente/` se movió aquí (`git mv`, historial intacto);
