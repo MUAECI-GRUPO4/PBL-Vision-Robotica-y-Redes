@@ -12,13 +12,14 @@ ESTADO_G4: 0 reposo y 1 espera a la cámara (los escribe el robot); 2 girar,
 Dos hilos:
   - hilo de red (ejecutar): conecta con el servidor, reintenta si se cae y
     lee los mensajes. Una ORDER solo se deja preparada; no habla con el robot.
+    También lleva los latidos (P5): manda HEARTBEAT cada heartbeat_s y, si el
+    servidor no dice nada en missed_beats latidos, lo da por caído y reconecta.
   - hilo del robot (_bucle_robot): el único que usa KukaVarProxy. Sondea
     ESTADO_G4 cada poll_ms, avisa de los cambios con ROBOT_STATUS y ejecuta
     las órdenes de una en una.
 
 Pendiente:
   - src/proto (DL): sustituir mensajes.py por la librería común.
-  - C5: latidos (HEARTBEAT) y detección de servidor caído por latidos.
   - H3: TLS mutuo con el módulo de DG (1.2).
 """
 
@@ -62,9 +63,12 @@ class PasarelaRobot:
         self.periodo_sondeo = r.getint("poll_ms", 200) / 1000.0
         self.timeout_rutina = cfg.getfloat("protocol", "order_timeout_s", fallback=60.0)
         self.max_bytes = cfg.getint("protocol", "max_message_bytes", fallback=1048576)
+        self.periodo_latido = cfg.getfloat("protocol", "heartbeat_s", fallback=1.0)
+        self.timeout_latido = self.periodo_latido * cfg.getint("protocol", "missed_beats", fallback=3)
 
         self.emisor = Emisor()
         self._sock = None
+        self._ultimo_tx = 0.0
         self._lock_envio = threading.Lock()
         self._lock_orden = threading.Lock()
         self._orden = None            # ORDER aceptada, pendiente o en curso
@@ -106,13 +110,27 @@ class PasarelaRobot:
             self._enviar(self.emisor.nuevo("HELLO", {"role": "robot", "node": self.nombre_nodo}))
             if self._ultimo_estado is not None:
                 self._enviar_estado(self._ultimo_estado)  # el servidor recién conectado no lo sabe
+            # recv con tiempo límite para poder mandar latidos aunque el servidor calle
+            self._sock.settimeout(min(self.periodo_latido / 2, 0.5))
+            ultimo_rx = time.monotonic()
             try:
                 while not self._parar.is_set():
-                    datos = self._sock.recv(TAM_BUFFER)
-                    if not datos:
+                    try:
+                        datos = self._sock.recv(TAM_BUFFER)
+                    except socket.timeout:
+                        datos = None
+                    ahora = time.monotonic()
+                    if datos == b"":
+                        break  # el servidor cerró la conexión
+                    if datos:
+                        ultimo_rx = ahora  # cualquier dato cuenta como señal de vida
+                        for msg in lector.alimentar(datos):
+                            self.procesar_mensaje(msg)
+                    if ahora - ultimo_rx > self.timeout_latido:
+                        log.warning("El servidor no da señales desde hace %.1f s; se reconecta", ahora - ultimo_rx)
                         break
-                    for msg in lector.alimentar(datos):
-                        self.procesar_mensaje(msg)
+                    if ahora - self._ultimo_tx >= self.periodo_latido:
+                        self._enviar(self.emisor.nuevo("HEARTBEAT"))
             except MensajeInvalido as e:
                 log.error("Mensaje inválido del servidor, se cierra la conexión: %s", e)
             except OSError as e:
@@ -141,6 +159,7 @@ class PasarelaRobot:
                 return
             try:
                 self._sock.sendall(codificar(msg))
+                self._ultimo_tx = time.monotonic()
             except OSError as e:
                 log.warning("No se pudo enviar %s: %s", msg["type"], e)
 

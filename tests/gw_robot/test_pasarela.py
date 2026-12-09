@@ -204,7 +204,7 @@ class TestMensajes(unittest.TestCase):
 
 
 class TestPasarela(unittest.TestCase):
-    def arrancar(self, robot=None, kvp_puerto=None, timeout_rutina=1.5):
+    def arrancar(self, robot=None, kvp_puerto=None, timeout_rutina=1.5, latido_s=1.0):
         self.robot = robot or RobotFalso()
         self.kvp = KVPFalso(self.robot)
         self.servidor = ServidorFalso()
@@ -215,6 +215,7 @@ class TestPasarela(unittest.TestCase):
                              "kvp_port": str(kvp_puerto or self.kvp.server_address[1]),
                              "kvp_timeout_s": "0.5", "poll_ms": "20", "reconnect_s": "0.2"})
         cfg["protocol"]["order_timeout_s"] = str(timeout_rutina)
+        cfg["protocol"]["heartbeat_s"] = str(latido_s)
         self.pasarela = PasarelaRobot(cfg)
         threading.Thread(target=self.pasarela.ejecutar, daemon=True).start()
         self.servidor.aceptar()
@@ -301,6 +302,18 @@ class TestPasarela(unittest.TestCase):
         self.arrancar(kvp_puerto=puerto_cerrado)
         self.servidor.esperar("ERROR", code="KVP_DOWN")
         self.assertNotIn("ERROR", self.servidor.tipos_hasta(0.8), "KVP_DOWN se repite en cada reintento")
+
+    def test_envia_latidos(self):
+        self.arrancar(latido_s=0.2)
+        self.servidor.esperar("HEARTBEAT", timeout=0.5)
+
+    def test_servidor_mudo_reconecta(self):
+        # El servidor falso no manda latidos: tras 3 x 0,2 s la pasarela lo da por caído y vuelve a conectar
+        self.arrancar(latido_s=0.2)
+        antigua = self.servidor.conn
+        self.servidor.aceptar(timeout=2.0)
+        antigua.close()
+        self.servidor.esperar("HELLO")
 
     def test_reconexion_con_el_servidor(self):
         self.arrancar()
