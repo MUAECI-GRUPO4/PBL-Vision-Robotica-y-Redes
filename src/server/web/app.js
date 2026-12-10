@@ -4,8 +4,10 @@ import URDFLoader from './vendor/urdf-loader/URDFLoader.js';
 import { construirEscena } from './escena.js';
 import { crearPieza, crearPinza, crearManguera, accesoriosRobot, DISCO_ALTO, DISCO_RADIO, PUNTA_A_BASE } from './piezas.js';
 import { crearFisica } from './fisica.js';
-import { alTerminarPieza } from './historial.js';
-import { actualizar as actualizarGraficos } from './graficos.js';
+import { alTerminarPieza, nuevoEvento, ponerEventos } from './historial.js';
+import { actualizar as actualizarGraficos, paso, velocidad } from './graficos.js';
+import { nuevaPieza, nuevaVista, terminarPieza } from './vivo.js';
+import { $, esOk } from './util.js';
 import './nav.js';
 
 let depurar = false;
@@ -40,54 +42,13 @@ function iniciarDepuracion() {
 
 const HOME = [0, -90, 90, 0, 90, 0];
 const NOMBRES_EJES = ['joint_a1', 'joint_a2', 'joint_a3', 'joint_a4', 'joint_a5', 'joint_a6'];
-const MAX_VISTAS = 24;
-const MAX_EVENTOS = 200;
-
-const $ = id => document.getElementById(id);
 const el = {
-  badgeHalcon: $('badge-halcon'),
-  badgeRobot: $('badge-robot'),
-  hdrFase: $('hdr-fase'),
-  hdrCiclo: $('hdr-ciclo'),
-  hdrReloj: $('hdr-reloj'),
-  avisoConexion: $('aviso-conexion'),
-  veredicto: $('veredicto'),
   visorWrap: $('visor-wrap'),
   cRobot: $('c-robot'),
   avisoEjes: $('aviso-ejes'),
   errUrdf: $('err-urdf'),
-  faseTexto: $('fase-texto'),
-  listaPasos: $('lista-pasos'),
-  kpiPiezas: $('kpi-piezas'),
-  kpiBuenas: $('kpi-buenas'),
-  kpiMalas: $('kpi-malas'),
-  kpiRend: $('kpi-rend'),
-  kpiUltimo: $('kpi-ultimo'),
-  fotoInfo: $('foto-info'),
-  fotoImg: $('foto-img'),
-  fotoVacio: $('foto-vacio'),
-  metaF00: $('meta-f00'),
-  metaF01: $('meta-f01'),
-  metaSerie: $('meta-serie'),
-  metaMs: $('meta-ms'),
-  vistasCount: $('vistas-count'),
-  vistasGrid: $('vistas-grid'),
-  discoEstado: $('disco-estado'),
-  discosWrap: $('discos-wrap'),
-  cDisco: $('c-disco'),
-  discoVacio: $('disco-vacio'),
-  discoHalconBox: $('disco-halcon-box'),
-  discoHalconImg: $('disco-halcon-img'),
-  eventosCount: $('eventos-count'),
-  navAlarmas: $('nav-alarmas'),
-  evFiltro: $('ev-filtro'),
-  listaEventos: $('lista-eventos'),
-  ejesOut: Array.from({ length: 6 }, (_, i) => $(`eje-${i}`)),
-  velOut: Array.from({ length: 6 }, (_, i) => $(`vel-${i}`)),
-  velTcp: $('vel-tcp-val')
+  aviso: $('aviso')
 };
-
-const ctxDisco = el.cDisco.getContext('2d');
 
 const estado = {
   ejesObjetivo: [...HOME],
@@ -95,17 +56,7 @@ const estado = {
   ejesDesde: [...HOME],
   tMuestra: 0,
   durMuestra: 125,
-  sinEjes: true,
-  piezaId: null,
-  vistas: [],
-  vistaSeleccionada: -1,
-  disco: null,
-  ang0: null,
-  discoListo: false,
-  colaDisco: Promise.resolve(),
-  eventos: [],
-  filtroNivel: '',
-  gradosPaso: 15
+  sinEjes: true
 };
 
 const renderer = new THREE.WebGLRenderer({ canvas: el.cRobot, antialias: true });
@@ -113,21 +64,67 @@ renderer.setPixelRatio(devicePixelRatio);
 renderer.shadowMap.enabled = true;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xdcdcdc);
+scene.background = new THREE.Color(0xd4d4d4);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 50);
-camera.position.set(1.4, -4.3, 2.6);
 camera.up.set(0, 0, 1);
 
 const controls = new OrbitControls(camera, el.cRobot);
-controls.target.set(0.6, 0.1, 0.8);
+const CAMARAS = {
+  general: [2.1, -2.0, 2.6, 0.45, 0.3, 0.8],
+  cinta: [2.1, -0.3, 2.2, 0.6, 0.7, 0.8],
+  camara: [0.5, -0.9, 1.6, 1.15, 0.45, 1.2],
+  pilas: [0.4, -1.7, 1.5, -0.75, -0.35, 0.5]
+};
+function encuadrar([x, y, z, ax, ay, az]) {
+  camera.position.set(x, y, z);
+  controls.target.set(ax, ay, az);
+}
+encuadrar(CAMARAS.general);
+$('camaras').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  ponerPov(b.dataset.c === 'pov');
+  if (!pov) encuadrar(CAMARAS[b.dataset.c]);
+};
+
+// POV: cámara encima de la muñeca, mirando hacia la pinza y con el horizonte nivelado.
+const POV = { atras: 0.02, arriba: 0.24, mira: 0.4 };
+const _eje = new THREE.Vector3();
+const _mira = new THREE.Vector3();
+const _arriba = new THREE.Vector3();
+let pov = false;
+function ponerPov(activo) {
+  pov = activo;
+  controls.enabled = !activo;
+  camera.up.set(0, 0, 1);
+  camera.fov = activo ? 65 : 40;
+  camera.updateProjectionMatrix();
+  $('camaras').querySelector('[data-c=pov]').classList.toggle('activo', activo);
+}
+function seguirMuneca() {
+  const m = robot.links.link_5.matrixWorld;
+  camera.position.setFromMatrixPosition(m);
+  _eje.set(1, 0, 0).transformDirection(m);
+  // Pinza en horizontal: arriba es el techo. Pinza hacia el suelo: gira con A1 de la cinta a la mesa, recta con cada una.
+  let az = Math.atan2(camera.position.y, camera.position.x);
+  if (az < -Math.PI / 2) az += 2 * Math.PI;
+  const mesa = ANCLAS.mesa.ang + Math.PI / 2;
+  const rumbo = mesa * THREE.MathUtils.clamp((az - 0.35) / (mesa - 0.35), 0, 1);
+  const haciaSuelo = THREE.MathUtils.smoothstep(Math.abs(_eje.z), 0.3, 0.9);
+  _arriba.set(0, 0, 1).addScaledVector(_eje, -_eje.z).normalize().multiplyScalar(1 - haciaSuelo);
+  _arriba.x += Math.cos(rumbo) * haciaSuelo;
+  _arriba.y += Math.sin(rumbo) * haciaSuelo;
+  _arriba.addScaledVector(_eje, -_arriba.dot(_eje)).normalize();
+  _mira.copy(camera.position).addScaledVector(_eje, POV.mira);
+  camera.position.addScaledVector(_eje, -POV.atras).addScaledVector(_arriba, POV.arriba);
+  camera.up.copy(_arriba);
+  camera.lookAt(_mira);
+}
 const camParam = new URLSearchParams(location.search).get('cam');
 if (camParam) {
   const v = camParam.split(',').map(Number);
-  if (v.length === 6 && v.every(Number.isFinite)) {
-    camera.position.set(v[0], v[1], v[2]);
-    controls.target.set(v[3], v[4], v[5]);
-  }
+  if (v.length === 6 && v.every(Number.isFinite)) encuadrar(v);
 }
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 1.7));
@@ -224,12 +221,6 @@ function actualizarMano(fase, g4) {
   if (!conPieza) soltadaPorPose = false;
 }
 
-function actualizarReloj() {
-  el.hdrReloj.textContent = new Date().toLocaleTimeString('es-ES');
-}
-actualizarReloj();
-setInterval(actualizarReloj, 1000);
-
 let robot = null;
 new URDFLoader().load('./kr16/kr16_2.urdf', r => {
   robot = r;
@@ -260,7 +251,6 @@ new URDFLoader().load('./kr16/kr16_2.urdf', r => {
 
 function aplicar(i, grados) {
   if (robot) robot.setJointValue(NOMBRES_EJES[i], THREE.MathUtils.degToRad(grados));
-  el.ejesOut[i].textContent = grados.toFixed(1) + '°';
 }
 
 function ajustarVisor() {
@@ -297,35 +287,36 @@ renderer.setAnimationLoop(ahora => {
   gestionarMano();
   if (manguera) manguera.actualizar(dtp);
   if (el.visorWrap.offsetParent === null) return;
-  controls.update();
+  if (pov && robot) seguirMuneca(); else controls.update();
   renderer.render(scene, camera);
 });
 
-function marcarBadge(nodo, ok) {
-  nodo.classList.remove('ok', 'mal');
-  if (ok === true) nodo.classList.add('ok');
-  else if (ok === false) nodo.classList.add('mal');
+const fallos = { web: false, halcon: false, robot: false, evento: '' };
+let tEvento = 0;
+
+function pintarAviso() {
+  const textos = fallos.web ? ['Sin conexión con el servidor'] :
+    [fallos.halcon && 'HALCON desconectado', fallos.robot && 'Robot desconectado', fallos.evento].filter(Boolean);
+  el.aviso.textContent = [...new Set(textos)].join(' · ');
+  el.aviso.classList.toggle('oculto', !textos.length);
 }
 
 function actualizarEnlace(enlace) {
-  if (!enlace) {
-    marcarBadge(el.badgeHalcon, null);
-    marcarBadge(el.badgeRobot, null);
-    return;
+  fallos.halcon = !enlace || !enlace.halcon;
+  fallos.robot = !enlace || !enlace.robot;
+  if (fallos.robot) {
+    velocidad(null);
+    paso(null);
   }
-  marcarBadge(el.badgeHalcon, Boolean(enlace.halcon));
-  marcarBadge(el.badgeRobot, Boolean(enlace.robot));
+  pintarAviso();
 }
 
-function mostrarVelocidades(ev) {
-  const v = ev && Array.isArray(ev.v) && ev.v.length === 6 ? ev.v : null;
-  const vp = ev && Array.isArray(ev.vp) && ev.vp.length === 6 ? ev.vp : null;
-  for (let i = 0; i < 6; i++) {
-    el.velOut[i].textContent = vp ? `${Number(vp[i]).toFixed(0)} %` : v ? `${Math.abs(v[i]).toFixed(0)} °/s` : '— °/s';
-  }
-  const tcp = ev && typeof ev.tcp === 'number' ? ev.tcp : null;
-  const ov = ev && typeof ev.ov === 'number' ? ` · override ${ev.ov} %` : '';
-  el.velTcp.textContent = tcp === null ? (v ? `${Math.max(...v.map(Math.abs)).toFixed(0)} °/s (eje más rápido)${ov}` : '—') : `${tcp.toFixed(2)} m/s${ov}`;
+function avisarEvento(ev) {
+  if (ev.nivel !== 'WARN' && ev.nivel !== 'ERROR') return;
+  fallos.evento = ev.texto || '';
+  pintarAviso();
+  clearTimeout(tEvento);
+  tEvento = setTimeout(() => { fallos.evento = ''; pintarAviso(); }, 10000);
 }
 
 let ultimaMuestra = 0;
@@ -341,7 +332,7 @@ function actualizarEjes(a, ev) {
     estado.tMuestra = ahora;
     ultimaMuestra = ahora;
     el.avisoEjes.classList.add('oculto');
-    mostrarVelocidades(ev);
+    velocidad(ev);
   } else {
     estado.sinEjes = true;
     ultimaMuestra = 0;
@@ -350,308 +341,45 @@ function actualizarEjes(a, ev) {
     estado.tMuestra = performance.now();
     estado.durMuestra = 600;
     el.avisoEjes.classList.remove('oculto');
-    mostrarVelocidades(null);
+    velocidad(null);
   }
 }
 
 function actualizarFase(ev) {
-  const fase = ev.fase || '—';
-  el.hdrFase.textContent = fase;
-  if (ev.ciclo !== undefined && ev.ciclo !== null) el.hdrCiclo.textContent = ev.ciclo;
-
-  const g4 = ev.estado_g4;
-  el.listaPasos.querySelectorAll('li').forEach(li => {
-    li.classList.toggle('activo', g4 !== null && g4 !== undefined && Number(li.dataset.g4) === Number(g4));
-  });
-  el.faseTexto.textContent = g4 !== null && g4 !== undefined ? `G4: ${g4}` : fase;
-  actualizarMano(ev.fase, g4);
+  paso(ev.fase);
+  actualizarMano(ev.fase, ev.estado_g4);
 }
 
 function actualizarKpi(kpi) {
-  if (!kpi) return;
-  const piezas = Number(kpi.piezas || 0);
-  const buenas = Number(kpi.buenas || 0);
-  const malas = Number(kpi.malas || 0);
-  const ultimo = Number(kpi.ultimo_ms || 0);
-  el.kpiPiezas.textContent = piezas;
-  el.kpiBuenas.textContent = buenas;
-  el.kpiMalas.textContent = malas;
-  el.kpiRend.textContent = piezas > 0 ? ((buenas / piezas) * 100).toFixed(1) + '%' : '—';
-  el.kpiUltimo.textContent = ultimo > 0 ? (ultimo / 1000).toFixed(2) + ' s' : '—';
-  sincronizarPilas(buenas, malas);
-}
-
-function mostrarVeredicto(ev) {
-  ultimaClase = (ev.clase !== null && ev.clase !== '' && Number(ev.clase) === 0) ? 'ok' : 'nok';
-  el.veredicto.classList.remove('oculto', 'ok', 'nok');
-  if (ev.clase !== null && ev.clase !== '' && Number(ev.clase) === 0) {
-    el.veredicto.classList.add('ok');
-    el.veredicto.textContent = 'PIEZA OK';
-  } else {
-    el.veredicto.classList.add('nok');
-    const faltanTxt = Array.isArray(ev.faltan)
-      ? ev.faltan.join(', ')
-      : (ev.faltan ? String(ev.faltan) : '');
-    el.veredicto.textContent = `PIEZA NOK · ${ev.clase_txt || ev.clase}${faltanTxt ? ` (faltan: ${faltanTxt})` : ''}`;
-  }
+  if (kpi) sincronizarPilas(Number(kpi.buenas || 0), Number(kpi.malas || 0));
 }
 
 function mostrarFin(ev) {
-  mostrarVeredicto(ev);
-  if (ev.disco_url) {
-    el.discoHalconImg.src = ev.disco_url;
-    el.discoHalconBox.classList.remove('oculto');
-    el.discosWrap.classList.add('doble');
-  }
-}
-
-function ocultarVeredicto() {
-  el.veredicto.classList.add('oculto');
-  el.veredicto.textContent = '';
-}
-
-function mostrarFoto(idx) {
-  const v = estado.vistas[idx];
-  if (!v) return;
-  estado.vistaSeleccionada = idx;
-  el.fotoInfo.textContent = `paso ${v.paso} · ${Number(v.angulo).toFixed(0)}°`;
-  el.metaF00.textContent = v.f00 !== undefined ? Number(v.f00).toFixed(2) : '—';
-  el.metaF01.textContent = v.f01 !== undefined ? Number(v.f01).toFixed(2) : '—';
-  el.metaSerie.textContent = v.serie ? `${v.serie} (${v.coinc ?? 0}/9)` : `— (${v.coinc ?? 0}/9)`;
-  el.metaMs.textContent = v.ms !== undefined ? `${v.ms} ms` : '—';
-
-  if (v.url) {
-    el.fotoImg.src = v.url;
-    el.fotoImg.classList.remove('oculto');
-    el.fotoVacio.classList.add('oculto');
-  } else {
-    el.fotoImg.removeAttribute('src');
-    el.fotoImg.classList.add('oculto');
-    el.fotoVacio.textContent = 'Sin fichero de imagen';
-    el.fotoVacio.classList.remove('oculto');
-  }
-  actualizarMarcadoVistas();
-}
-
-function actualizarMarcadoVistas() {
-  const items = el.vistasGrid.children;
-  const ult = estado.vistas.length - 1;
-  for (let i = 0; i < items.length; i++) {
-    items[i].classList.toggle('ultima', i === ult);
-    items[i].classList.toggle('seleccionada', i === estado.vistaSeleccionada && i !== ult);
-  }
-}
-
-function refrescarEstadoDisco() {
-  if (!estado.disco) {
-    el.discoEstado.textContent = 'sin calibración del eje';
-    el.discoVacio.classList.remove('oculto');
-    el.cDisco.classList.add('oculto');
-  } else {
-    el.discoEstado.textContent = `eje (${estado.disco.eje_col}, ${estado.disco.eje_fila})`;
-    el.discoVacio.classList.add('oculto');
-    el.cDisco.classList.remove('oculto');
-  }
-}
-
-function limpiarPieza() {
-  estado.piezaId = null;
-  estado.vistas = [];
-  estado.vistaSeleccionada = -1;
-  estado.ang0 = null;
-  estado.discoListo = false;
-  estado.colaDisco = Promise.resolve();
-
-  el.fotoInfo.textContent = 'sin captura';
-  el.fotoImg.removeAttribute('src');
-  el.fotoImg.classList.add('oculto');
-  el.fotoVacio.textContent = 'Esperando imagen…';
-  el.fotoVacio.classList.remove('oculto');
-  el.metaF00.textContent = '—';
-  el.metaF01.textContent = '—';
-  el.metaSerie.textContent = '—';
-  el.metaMs.textContent = '—';
-
-  el.vistasGrid.innerHTML = '';
-  el.vistasCount.textContent = `0 / ${MAX_VISTAS}`;
-
-  ctxDisco.clearRect(0, 0, el.cDisco.width, el.cDisco.height);
-  el.discoHalconBox.classList.add('oculto');
-  el.discoHalconImg.removeAttribute('src');
-  el.discosWrap.classList.remove('doble');
-  refrescarEstadoDisco();
-}
-
-function cargarImagen(url) {
-  return new Promise(resolve => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
-}
-
-function dibujarEnDisco(img, vista, disco, ang0) {
-  const ancho = vista.ancho || img.naturalWidth;
-  const alto = vista.alto || img.naturalHeight;
-  const f = img.naturalWidth / ancho;
-  const rOrig = Math.max(
-    Math.hypot(0 - disco.eje_col, 0 - disco.eje_fila),
-    Math.hypot(ancho - disco.eje_col, 0 - disco.eje_fila),
-    Math.hypot(0 - disco.eje_col, alto - disco.eje_fila),
-    Math.hypot(ancho - disco.eje_col, alto - disco.eje_fila)
-  );
-  const R = f * rOrig;
-  const lado = Math.ceil(2 * R);
-  if (!estado.discoListo || el.cDisco.width !== lado || el.cDisco.height !== lado) {
-    el.cDisco.width = lado;
-    el.cDisco.height = lado;
-    ctxDisco.clearRect(0, 0, lado, lado);
-    estado.discoListo = true;
-  }
-  ctxDisco.save();
-  ctxDisco.translate(R, R);
-  ctxDisco.rotate(disco.sentido * ((vista.angulo - ang0) * Math.PI / 180));
-  ctxDisco.translate(-disco.eje_col * f, -disco.eje_fila * f);
-  ctxDisco.drawImage(img, 0, 0);
-  ctxDisco.restore();
-}
-
-function encolarDisco(vista) {
-  if (!estado.disco || !vista.url) return;
-  if (estado.ang0 === null) estado.ang0 = Number(vista.angulo || 0);
-  const piezaId = estado.piezaId;
-  const ang0 = estado.ang0;
-  const disco = estado.disco;
-  const carga = cargarImagen(vista.url);
-  estado.colaDisco = estado.colaDisco.then(async () => {
-    const img = await carga;
-    if (!img || estado.piezaId !== piezaId || !estado.disco) return;
-    dibujarEnDisco(img, vista, disco, ang0);
-  });
-}
-
-function agregarVista(vista) {
-  if (estado.vistas.length >= MAX_VISTAS) return;
-  const idx = estado.vistas.length;
-  estado.vistas.push(vista);
-
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'vista-item';
-  btn.title = `Paso ${vista.paso} · ${Number(vista.angulo).toFixed(1)}°`;
-  btn.onclick = () => mostrarFoto(idx);
-
-  if (vista.url) {
-    const im = document.createElement('img');
-    im.src = vista.url;
-    im.alt = `Vista ${vista.paso}`;
-    btn.appendChild(im);
-  }
-  const ang = document.createElement('span');
-  ang.className = 'ang';
-  ang.textContent = `${Number(vista.angulo).toFixed(0)}°`;
-  btn.appendChild(ang);
-
-  el.vistasGrid.appendChild(btn);
-  el.vistasCount.textContent = `${estado.vistas.length} / ${MAX_VISTAS}`;
-
-  mostrarFoto(idx);
-  encolarDisco(vista);
-}
-
-function horaCorta(ts) {
-  if (!ts) return new Date().toLocaleTimeString('es-ES');
-  const t = String(ts);
-  const pos = t.indexOf('T');
-  return pos >= 0 ? t.slice(pos + 1, pos + 9) : t.slice(0, 8);
-}
-
-function renderEventos() {
-  const alarmas = estado.eventos.filter(x => x.nivel === 'WARN' || x.nivel === 'ERROR').length;
-  el.navAlarmas.textContent = alarmas;
-  el.navAlarmas.classList.toggle('oculto', alarmas === 0);
-  const lista = estado.eventos.filter(x => !estado.filtroNivel || x.nivel === estado.filtroNivel);
-  el.listaEventos.innerHTML = '';
-  for (let i = lista.length - 1; i >= 0; i--) {
-    const li = document.createElement('li');
-    li.className = lista[i].nivel || 'INFO';
-    const ts = document.createElement('span');
-    ts.className = 'ts';
-    ts.textContent = horaCorta(lista[i].ts);
-    li.appendChild(ts);
-    li.appendChild(document.createTextNode(lista[i].texto));
-    el.listaEventos.appendChild(li);
-  }
-  el.eventosCount.textContent = `${lista.length} / ${estado.eventos.length}`;
-}
-
-el.evFiltro.onclick = e => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  estado.filtroNivel = b.dataset.v;
-  el.evFiltro.querySelectorAll('button').forEach(x => x.classList.toggle('activo', x === b));
-  renderEventos();
-};
-
-function agregarEvento(item) {
-  estado.eventos.push(item);
-  if (estado.eventos.length > MAX_EVENTOS) {
-    estado.eventos.splice(0, estado.eventos.length - MAX_EVENTOS);
-  }
-  renderEventos();
-}
-
-function lineaPiezaFin(ev) {
-  const ok = ev.clase !== null && ev.clase !== '' && Number(ev.clase) === 0;
-  const faltanTxt = Array.isArray(ev.faltan)
-    ? ev.faltan.join(', ')
-    : (ev.faltan ? String(ev.faltan) : '');
-  const seg = ev.ms ? ` · ${(Number(ev.ms) / 1000).toFixed(2)} s` : '';
-  return {
-    nivel: ok ? 'OK' : 'ERROR',
-    ts: ev.ts,
-    texto: `Pieza ${ev.pieza || '?'}: ${ok ? 'OK' : (ev.clase_txt || ev.clase)}${faltanTxt ? ` (faltan: ${faltanTxt})` : ''}${seg}`
-  };
+  ultimaClase = esOk(ev) ? 'ok' : 'nok';
+  terminarPieza(ev);
 }
 
 function manejarEvento(ev) {
   if (!ev || !ev.t) return;
-  el.avisoConexion.classList.add('oculto');
+  fallos.web = false;
+  pintarAviso();
 
   switch (ev.t) {
-    case 'snapshot': {
+    case 'snapshot':
       if (ev.depurar) iniciarDepuracion();
-      estado.disco = ev.disco || null;
-      estado.gradosPaso = ev.grados_paso || 15;
-      actualizarEnlace(ev.enlace);
       actualizarFase(ev);
       actualizarEjes(ev.ejes, ev.vel);
+      actualizarEnlace(ev.enlace);
       actualizarKpi(ev.kpi);
-      limpiarPieza();
-      ocultarVeredicto();
-
-      const listaEv = Array.isArray(ev.eventos) ? ev.eventos.slice(-MAX_EVENTOS) : [];
-      estado.eventos = listaEv.map(x => ({
-        nivel: x.nivel || 'INFO',
-        ts: x.ts,
-        texto: x.texto || ''
-      }));
-      if (estado.eventos.length === 0 && Array.isArray(ev.ultimas)) {
-        ev.ultimas.forEach(u => estado.eventos.push(lineaPiezaFin(u)));
-      }
-      renderEventos();
-
+      ponerEventos(ev.eventos || []);
+      nuevaPieza(null);
       if (ev.pieza && ev.pieza.pieza) {
-        estado.piezaId = ev.pieza.pieza;
-        const vistas = Array.isArray(ev.pieza.vistas) ? ev.pieza.vistas : [];
-        vistas.forEach(v => agregarVista(v));
+        nuevaPieza(ev.pieza.pieza);
+        (ev.pieza.vistas || []).forEach(nuevaVista);
         if (ev.pieza.fin) mostrarFin(ev.pieza.fin);
-      } else if (Array.isArray(ev.ultimas) && ev.ultimas.length > 0) {
-        mostrarVeredicto(ev.ultimas[ev.ultimas.length - 1]);
       }
+      actualizarGraficos();
       break;
-    }
     case 'enlace':
       actualizarEnlace(ev);
       break;
@@ -663,30 +391,20 @@ function manejarEvento(ev) {
       actualizarFase(ev);
       break;
     case 'pieza_ini':
-      ocultarVeredicto();
-      limpiarPieza();
-      estado.piezaId = ev.pieza;
+      nuevaPieza(ev.pieza);
       break;
     case 'imagen':
-      if (!estado.piezaId || estado.piezaId !== ev.pieza) {
-        limpiarPieza();
-        estado.piezaId = ev.pieza;
-      }
-      agregarVista(ev);
+      nuevaVista(ev);
       break;
     case 'pieza_fin':
       mostrarFin(ev);
-      if (ev.kpi) actualizarKpi(ev.kpi);
-      agregarEvento(lineaPiezaFin(ev));
+      actualizarKpi(ev.kpi);
       alTerminarPieza();
-      if (!document.getElementById('p-resumen').classList.contains('oculto')) actualizarGraficos();
+      actualizarGraficos();
       break;
     case 'evento':
-      agregarEvento({
-        nivel: ev.nivel || 'INFO',
-        ts: ev.ts,
-        texto: ev.origen ? `[${ev.origen}] ${ev.texto}` : (ev.texto || '')
-      });
+      nuevoEvento(ev);
+      avisarEvento(ev);
       break;
   }
 }
@@ -856,8 +574,9 @@ if (params.get('mock') === '1') {
   es.onerror = () => {
     cuenta.sseError++;
     logCliente('SSE: error de conexión (el navegador reintenta)');
-    el.avisoConexion.classList.remove('oculto');
-    marcarBadge(el.badgeHalcon, null);
-    marcarBadge(el.badgeRobot, null);
+    fallos.web = true;
+    pintarAviso();
+    velocidad(null);
+    paso(null);
   };
 }

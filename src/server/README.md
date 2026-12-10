@@ -26,8 +26,8 @@ Guía didáctica con dibujos y ejemplos: `docs/guia_servidor/guia_servidor.pdf` 
 | `kvp.py` | Cliente de KukaVarProxy |
 | `telemetria.py` | Hilo que lee ejes (`$AXIS_ACT`), velocidades y fase del KRC4 para la web |
 | `hub.py` | Estado compartido y reparto de eventos a los navegadores (cola por suscriptor). Persiste `historial.jsonl` (una línea por pieza terminada, con sus vistas) y `eventos.jsonl` en `--log-dir` (def. `logs/`); los eventos se recargan al arrancar |
-| `web.py`, `web/` | Servidor HTTP de solo lectura (`/`, `/events`, `/img/<n>.jpg`, `/api/estado`, `/api/historial`) y la página: 5 pantallas (Resumen, Inspección, Robot, Historial, Eventos) más la ficha de pieza `#pieza/<id>` imprimible; estilo ISA-101 (grises, color solo en NOK/alarma) |
-| `web/nav.js`, `historial.js`, `graficos.js`, `util.js` | Rutas por `#hash`; tabla y ficha con filtros; rendimiento por hora y Pareto en SVG; utilidades |
+| `web.py`, `web/` | Servidor HTTP de solo lectura (`/`, `/events`, `/img/<n>.jpg`, `/api/estado`, `/api/historial`) y la página: 4 pantallas (En vivo, Robot, Datos, Historial) más la ficha de pieza `#pieza/<id>` imprimible; estilo ISA-101 (grises, color solo en OK/NOK y alarmas) |
+| `web/nav.js`, `vivo.js`, `historial.js`, `graficos.js`, `util.js` | Rutas por `#hash`; pieza actual (foto, veredicto y sellos); historial con búsqueda, filtros, orden y eventos, y ficha; cifras del día, pasos, velocidades, piezas por hora y defectos en SVG; utilidades y `pasaFiltro` (prueba: `node tests/servidor/test_filtro.mjs`) |
 | `conductos.py` | Los dos conductos de Redes (visión y robot), esqueleto de la tarea 1.3; TLS pendiente (H3) |
 | `depuracion.py` | Registro temporal `--depurar` |
 | `probar_kvp.py`, `probar_ejes.py` | Comprobar la conexión con el KRC4 sin HALCON |
@@ -103,7 +103,7 @@ Base64 porque VCP/1 es JSON por líneas; el SSE lleva solo la URL para que un na
   El modelo se mueve solo con `$AXIS_ACT` a 8 Hz, interpolando entre lecturas reales, sin animación inventada.
 - **Escena alineada con el KRL:** `vision/tools/krl_a_puntos.py` convierte los `E6POS` enseñados a ejes con una cinemática propia; la cinta, la cámara y las pilas salen de esos puntos.
 - **Física propia y pequeña (`web/fisica.js`):** discos con gravedad, choque y apilado, cinta a 0,2 m/s que para en el sensor, y la manguera de la pinza como cuerda Verlet de 22 tramos. ~180 líneas frente a una librería de física entera; es solo visual.
-- **Estilo ISA-101:** fondo gris, color solo para NOK y alarmas, estado con forma además de color (● conectado, ▲ sin enlace) y botones de 44 px, para leerse de un vistazo en el laboratorio.
+- **Estilo ISA-101:** fondo gris, color solo para NOK y alarmas, pocos elementos por pantalla y una barra roja que solo aparece si falla un enlace o se rechaza una orden, para leerse de un vistazo en el laboratorio.
 - **Historial en JSONL** (`historial.jsonl`, `eventos.jsonl`): una línea por pieza o evento, solo se añade, se lee con cualquier editor y sobrevive a reinicios sin base de datos.
 - **Robot y HALCON falsos:** todo el servidor y la web se prueban sin laboratorio; el robot falso recorre la trayectoria del KRL real.
 

@@ -322,7 +322,7 @@ El servidor solo acepta nombres que cumplan \kv{\^{}[A-Za-z0-9\_.-]+\textbacksla
 %-----------------------------------------------------------------------
 \section{La web de supervisi\'on}
 \subsection{Solo lectura y en directo}
-La p\'agina (\kv{http://localhost:8081}) muestra el robot 3D moviéndose, las fotos de HALCON, la tira de 24 vistas, el disco reconstruy\'endose, los contadores de piezas buenas y malas y los eventos. \textbf{No hay ninguna ruta que ordene algo al robot.}
+La p\'agina (\kv{http://localhost:8081}) muestra la pieza actual con su veredicto, el robot 3D moviéndose, los pasos y velocidades del robot, las piezas por hora y el historial con las 24 fotos y el disco de cada pieza. \textbf{No hay ninguna ruta que ordene algo al robot.}
 
 \subsection{SSE: el servidor empuja los datos}
 En vez de que el navegador pregunte cada segundo, abre una conexi\'on larga a \kv{/events} y el servidor le va \emph{empujando} eventos (\emph{Server-Sent Events}). No son WebSockets: es HTTP normal, solo en un sentido, y se hace con la biblioteca est\'andar.

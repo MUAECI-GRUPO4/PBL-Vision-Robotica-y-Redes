@@ -149,6 +149,8 @@ class Hub:
             depuracion.reg("web", f"enlace {clave} = {valor}")
             self.enlace[clave] = valor
             self._publicar({"t": "enlace", **self.enlace})
+            nombre = {"halcon": "HALCON", "robot": "Robot"}[clave]
+            self._evento("INFO" if valor else "WARN", "puente", f"{nombre} {'conectado' if valor else 'desconectado'}")
 
     def halcon(self, delta):
         with self.lock:
