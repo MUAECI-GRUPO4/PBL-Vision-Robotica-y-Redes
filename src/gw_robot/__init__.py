@@ -4,7 +4,7 @@ Recibe órdenes del servidor intermedio por el conducto 2 y las traduce a
 escrituras de variables en la controladora KUKA a través de KukaVarProxy.
 """
 
-from .kukavarproxy import ClienteKukaVarProxy
-from .pasarela import PasarelaRobot
+from .kukavarproxy import ClienteKukaVarProxy, ErrorKVP
+from .pasarela import RUTINAS, PasarelaRobot
 
-__all__ = ["ClienteKukaVarProxy", "PasarelaRobot"]
+__all__ = ["ClienteKukaVarProxy", "ErrorKVP", "PasarelaRobot", "RUTINAS"]

@@ -25,8 +25,10 @@ Qué se comprueba en cada extremo durante el handshake:
 """
 
 import logging
+import select
 import socket
 import ssl
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -183,6 +185,97 @@ def envolver_cliente(cfg, sock):
         raise
     log.info("TLS con el servidor: %s", resumen(tls))
     return tls
+
+
+def comprobar_config(cfg, rol):
+    """Carga ya los certificados de `rol` ("servidor" o "cliente") para fallar al arrancar y no en la
+    primera conexión: clave que no corresponde al certificado, fichero que falta o min_version inválida."""
+    _contexto_cacheado(rol, cfg)
+
+
+class CanalSeguro:
+    """Conexión (TLS o no) que pueden usar a la vez un hilo que lee y otro que escribe.
+
+    Un SSLSocket no admite que dos hilos lean y escriban a la vez: los dos tocan el mismo estado
+    de OpenSSL (en la práctica de la pasarela TLS dio errores). Aquí cada intento de leer o de
+    escribir se hace con un cerrojo y con el socket en modo no bloqueante; si no se puede seguir
+    (no hay datos, o el buffer de envío está lleno) se suelta el cerrojo y se espera con select().
+    Así nunca se espera con el cerrojo cogido: si los dos extremos escriben mucho a la vez, cada
+    uno sigue pudiendo leer y no se quedan esperándose el uno al otro.
+    Implementa lo que usan el servidor y las pasarelas: recv, sendall, settimeout, gettimeout,
+    shutdown y close; el resto (version, cipher, getpeercert...) se pasa al socket.
+    """
+
+    # tiempo máximo para terminar de enviar un mensaje (el otro extremo no lee)
+    MAX_ESCRITURA_S = 10.0
+    # cada espera de select se corta a este tiempo para notar un cierre desde otro hilo
+    TRAMO_S = 0.5
+
+    def __init__(self, sock):
+        self._sock = sock
+        self._lock = threading.Lock()
+        self._timeout = sock.gettimeout()
+        sock.setblocking(False)
+
+    def __getattr__(self, nombre):
+        return getattr(self._sock, nombre)
+
+    def settimeout(self, t):
+        self._timeout = t                      # tiempo máximo de recv esperando datos (None: sin límite)
+
+    def gettimeout(self):
+        return self._timeout
+
+    def _esperar(self, que, fin):
+        """Espera sin cerrojo a poder leer ("r") o escribir ("w"). Lanza socket.timeout al pasar `fin`."""
+        while True:
+            if self._sock.fileno() < 0:
+                raise OSError("conexión cerrada")
+            tramo = self.TRAMO_S if fin is None else min(self.TRAMO_S, fin - time.monotonic())
+            if tramo <= 0:
+                raise socket.timeout("timed out")
+            try:
+                if que == "r":
+                    listos = select.select([self._sock], [], [], tramo)[0]
+                else:
+                    listos = select.select([], [self._sock], [], tramo)[1]
+            except (ValueError, OSError) as e:  # cerrado desde otro hilo (cortar o detener)
+                raise OSError("conexión cerrada: %s" % e)
+            if listos:
+                return
+
+    def recv(self, n):
+        fin = None if self._timeout is None else time.monotonic() + self._timeout
+        while True:
+            with self._lock:
+                try:
+                    return self._sock.recv(n)  # también lo ya descifrado que esperaba en OpenSSL
+                except ssl.SSLWantWriteError:
+                    que = "w"
+                except (ssl.SSLWantReadError, BlockingIOError):
+                    que = "r"
+            self._esperar(que, fin)
+
+    def sendall(self, datos):
+        pendiente = memoryview(datos)
+        fin = time.monotonic() + self.MAX_ESCRITURA_S
+        while pendiente:
+            with self._lock:
+                try:
+                    # tras un "want", OpenSSL exige repetir con los mismos datos: por eso no se avanza
+                    pendiente = pendiente[self._sock.send(pendiente):]
+                    continue
+                except ssl.SSLWantReadError:
+                    que = "r"
+                except (ssl.SSLWantWriteError, BlockingIOError):
+                    que = "w"
+            self._esperar(que, fin)
+
+    def shutdown(self, como):
+        self._sock.shutdown(como)              # sin cerrojo: sirve para despertar a quien espera
+
+    def close(self):
+        self._sock.close()
 
 
 def info(tls):
