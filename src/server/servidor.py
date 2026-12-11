@@ -13,23 +13,37 @@ Estado en C5:
   - tiempos de orden (P4): sin ORDER_ACK en ack_timeout_s o sin ORDER_DONE
     en order_timeout_s registra el error y avisa a visión, sin reenviar;
   - eventos y logs con el identificador de pieza.
+  - H3: TLS mutuo en los dos conductos con src/pki/tls_comun.py ([tls] enabled = yes):
+      el 5001 solo acepta pasarela-v y el 5002 solo pasarela-r (S3, S4). El handshake va en el hilo
+      de cada conexión: un cliente lento o rechazado no deja sordo al conducto ni echa al que ya
+      está conectado. La versión, la suite y la caducidad del certificado salen en estado().
 
 Pendiente:
   - src/proto (DL): sustituir codificar/Lector de este fichero por la librería común.
-  - H3: TLS mutuo con el módulo de DG (1.2).
 """
 
 import collections
 import itertools
 import json
 import logging
+import os
 import socket
 import struct
+import sys
 import threading
 import time
 from datetime import datetime, timezone
 
 log = logging.getLogger("server")
+
+
+def modulo_tls():
+    """src/pki/tls_comun.py (tarea 1.2). Solo se importa con TLS activado."""
+    ruta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pki")
+    if ruta not in sys.path:
+        sys.path.insert(0, ruta)
+    import tls_comun
+    return tls_comun
 
 TAM_BUFFER = 4096
 MAX_EVENTOS = 200
@@ -98,10 +112,11 @@ class Enlace:
         self.bytes_rx = 0
         self.nodo = None          # body de su HELLO (role, node)
         self.ultimo_estado = None  # body del último ROBOT_STATUS (solo robot)
+        self.tls = None           # versión, suite, certificado del otro extremo y su caducidad (None en claro)
         self._sock = None
         self._lock = threading.Lock()
 
-    def conectar(self, sock, peer):
+    def conectar(self, sock, peer, tls=None):
         """Asocia una conexión nueva. Devuelve la anterior (si había) para cerrarla."""
         with self._lock:
             anterior = self._sock
@@ -110,6 +125,7 @@ class Enlace:
             self.conectado = True
             self.ultimo_rx = time.time()
             self.nodo = None
+            self.tls = tls
             return anterior
 
     def desconectar(self, sock):
@@ -153,6 +169,7 @@ class Enlace:
                 "bytes_rx": self.bytes_rx,
                 "nodo": self.nodo,
                 "ultimo_estado": self.ultimo_estado,
+                "tls": self.tls,
             }
 
 
@@ -175,6 +192,11 @@ class ServidorIntermedio:
         self.version = cfg.getint("protocol", "version", fallback=1)
         self.max_bytes = cfg.getint("protocol", "max_message_bytes", fallback=1048576)
         self.tls = cfg.getboolean("tls", "enabled", fallback=False)
+        self.cfg = cfg
+        self._tls = None
+        if self.tls:
+            self._tls = modulo_tls()
+            self._tls.comprobar_config(cfg, "servidor")   # certificados mal puestos: falla al arrancar
 
         self.enlaces = {nombre: Enlace(nombre) for nombre in self.puertos}
         self.eventos = collections.deque(maxlen=MAX_EVENTOS)
@@ -216,15 +238,19 @@ class ServidorIntermedio:
 
     # ------------------------------------------------------------------ conexiones
 
-    def _envolver(self, sock):
-        """Punto de entrada de TLS mutuo. En claro hasta H3."""
-        if self.tls:
-            # TODO(H3): usar el módulo TLS mutuo de DG (src/pki) con [tls] ca/cert/key
-            raise NotImplementedError("TLS mutuo pendiente del módulo de src/pki")
-        return sock
+    def _envolver(self, sock, nombre):
+        """TLS mutuo con src/pki si [tls] enabled = yes; en claro si no.
+
+        Con TLS devuelve (CanalSeguro, info). Lanza ssl.SSLError (un OSError) si el cliente no
+        presenta un certificado válido de nuestra CA o no es la pasarela de este conducto.
+        """
+        if not self.tls:
+            return sock, None
+        tls = self._tls.envolver_servidor(self.cfg, sock, nombre)
+        return self._tls.CanalSeguro(tls), self._tls.info(tls)
 
     def _aceptar(self, nombre, sock_escucha):
-        enlace = self.enlaces[nombre]
+        """Solo acepta y pasa cada conexión a su hilo: el handshake no se hace aquí."""
         while not self._parar.is_set():
             try:
                 conn, peer = sock_escucha.accept()
@@ -232,16 +258,30 @@ class ServidorIntermedio:
                 continue
             except OSError:
                 break  # socket de escucha cerrado
-            conn = self._envolver(conn)
-            anterior = enlace.conectar(conn, peer)
-            if anterior is not None:
-                anterior.close()
-                self.registrar_evento("reconexion", "%s: nueva conexión desde %s:%d" % ((nombre,) + peer))
-            else:
-                self.registrar_evento("enlace_arriba", "%s conectado desde %s:%d" % ((nombre,) + peer))
             threading.Thread(
-                target=self._atender, args=(enlace, conn), name="atender-" + nombre, daemon=True
+                target=self._conexion, args=(nombre, conn, peer), name="atender-" + nombre, daemon=True
             ).start()
+
+    def _conexion(self, nombre, conn, peer):
+        """Handshake (si hay TLS) y, si el cliente es válido, lo pone como conexión del conducto.
+
+        Un cliente rechazado se registra y se cierra sin tocar la conexión que ya hubiera.
+        """
+        enlace = self.enlaces[nombre]
+        try:
+            conn, info = self._envolver(conn, nombre)
+        except OSError as e:          # ssl.SSLError, IdentidadIncorrecta y tiempo agotado son OSError
+            conn.close()
+            self.registrar_evento("tls_rechazado", "%s: %s:%d rechazado (%s)" % (nombre, peer[0], peer[1], e))
+            return
+        anterior = enlace.conectar(conn, peer, info)
+        cifrado = " por %s %s" % (info["version"], info["suite"]) if info else " en claro"
+        if anterior is not None:
+            anterior.close()
+            self.registrar_evento("reconexion", "%s: nueva conexión desde %s:%d%s" % ((nombre,) + peer + (cifrado,)))
+        else:
+            self.registrar_evento("enlace_arriba", "%s conectado desde %s:%d%s" % ((nombre,) + peer + (cifrado,)))
+        self._atender(enlace, conn)
 
     def _atender(self, enlace, conn):
         lector = Lector(self.max_bytes)

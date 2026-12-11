@@ -18,13 +18,19 @@ Dos hilos:
     ESTADO_G4 cada poll_ms, avisa de los cambios con ROBOT_STATUS y ejecuta
     las órdenes de una en una.
 
+Con [tls] enabled = yes el conducto 2 va por TLS mutuo (src/pki/tls_comun.py): la pasarela
+comprueba que el servidor es [tls] server_name y presenta su certificado de pasarela-r. Como el
+hilo de red lee y el del robot escribe en la misma conexión, se usa CanalSeguro (un cerrojo).
+Si el handshake falla se registra el motivo y se reintenta como cualquier otro fallo de conexión.
+
 Pendiente:
   - src/proto (DL): sustituir mensajes.py por la librería común.
-  - H3: TLS mutuo con el módulo de DG (1.2).
 """
 
 import logging
+import os
 import socket
+import sys
 import threading
 import time
 
@@ -47,6 +53,15 @@ ESPERANDO = 1
 PERIODO_STATUS_S = 1.0
 
 
+def modulo_tls():
+    """src/pki/tls_comun.py (tarea 1.2). Solo se importa con TLS activado."""
+    ruta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pki")
+    if ruta not in sys.path:
+        sys.path.insert(0, ruta)
+    import tls_comun
+    return tls_comun
+
+
 class PasarelaRobot:
     def __init__(self, cfg):
         """`cfg` es un ConfigParser con config/ejemplo.ini: secciones [node], [server], [robot], [protocol] y [tls]."""
@@ -55,6 +70,12 @@ class PasarelaRobot:
         self.servidor = (r.get("server_host", "127.0.0.1"), cfg.getint("server", "port_robot"))
         self.reintento_s = r.getfloat("reconnect_s", 2.0)
         self.tls = cfg.getboolean("tls", "enabled", fallback=False)
+        self.cfg = cfg
+        self._tls = None
+        self.info_tls = None          # versión, suite y certificado del servidor de la conexión actual
+        if self.tls:
+            self._tls = modulo_tls()
+            self._tls.comprobar_config(cfg, "cliente")    # certificados mal puestos: falla al arrancar
         self.nombre_nodo = cfg.get("node", "name", fallback="pasarela_r")
 
         self.kuka = ClienteKukaVarProxy(r.get("kvp_host"), r.getint("kvp_port", 7000),
@@ -95,10 +116,16 @@ class PasarelaRobot:
         return False
 
     def _envolver(self, sock):
-        if self.tls:
-            # TODO(H3): TLS mutuo con src/pki y [tls] ca/cert/key
-            raise NotImplementedError("TLS mutuo pendiente del módulo de src/pki")
-        return sock
+        """TLS mutuo con el servidor si [tls] enabled = yes. Lanza ssl.SSLError (un OSError) si falla."""
+        if not self.tls:
+            return sock
+        try:
+            tls = self._tls.envolver_cliente(self.cfg, sock)
+        except OSError:
+            sock.close()
+            raise
+        self.info_tls = self._tls.info(tls)
+        return self._tls.CanalSeguro(tls)
 
     def ejecutar(self):
         """Bucle principal: arranca el hilo del robot, conecta, lee mensajes y reconecta si se cae."""
