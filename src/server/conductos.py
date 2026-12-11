@@ -3,29 +3,91 @@
 Se abre con `python3 src/server --config-conductos config/ejemplo.ini` junto al resto del servidor, o solo con
 `python3 src/server/conductos.py --config config/ejemplo.ini`.
 
-Estado en C0:
+Estado en C5:
   - escucha en los dos conductos (visión y robot), un cliente por conducto;
-  - si un cliente se reconecta, sustituye a la conexión anterior;
-  - reenvía en bruto visión -> robot y robot -> visión (provisional);
-  - guarda el estado de cada enlace y una lista de eventos.
+    si un cliente se reconecta, sustituye a la conexión anterior;
+  - entiende los mensajes de docs/contratos.md (longitud u32 BE + JSON):
+      HELLO -> HELLO_ACK (o ERROR VERSION y cierre)
+      visión PIECE_RESULT -> ACK a visión y ORDER al robot
+      robot ORDER_ACK, ROBOT_STATUS (se reenvía a visión), ORDER_DONE -> ACK, ERROR
+  - latidos (P5): envía HEARTBEAT cada heartbeat_s y da un enlace por caído
+    tras missed_beats latidos sin recibir nada; entonces corta la conexión
+    para que la pasarela reconecte;
+  - tiempos de orden (P4): sin ORDER_ACK en ack_timeout_s o sin ORDER_DONE
+    en order_timeout_s registra el error y avisa a visión, sin reenviar;
+  - eventos y logs con el identificador de pieza.
 
 Pendiente:
-  - C2: delimitar mensajes con la librería común de DL (src/proto) en lugar
-    de reenviar bytes en bruto (formato en docs/contratos.md, apartado 2).
-  - C5: latidos, reconexión y logs con identificador de pieza.
+  - src/proto (DL): sustituir codificar/Lector de este fichero por la librería común.
   - H3: TLS mutuo con el módulo de DG (1.2).
 """
 
 import collections
+import itertools
+import json
 import logging
 import socket
+import struct
 import threading
 import time
+from datetime import datetime, timezone
 
 log = logging.getLogger("server")
 
 TAM_BUFFER = 4096
 MAX_EVENTOS = 200
+
+# Clase de PIECE_RESULT que el servidor convierte en ORDER.body.routine (docs/secuencia-pieza.md)
+RUTINAS = ("GOOD", "BAD", "ROTATE")
+
+# ---------------------------------------------------------------------- mensajes
+# Formato de docs/contratos.md, apartado 2. Provisional hasta src/proto; misma
+# implementación que src/gw_robot/mensajes.py, copiada aquí porque este fichero
+# también se arranca suelto (python src/server/conductos.py en el #18).
+
+CABECERA = struct.Struct(">I")
+
+
+class MensajeInvalido(Exception):
+    """Longitud excesiva o payload que no es un objeto JSON: se cierra la conexión."""
+
+
+def marca_tiempo():
+    ahora = datetime.now(timezone.utc)
+    return ahora.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (ahora.microsecond // 1000)
+
+
+def codificar(msg):
+    payload = json.dumps(msg, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return CABECERA.pack(len(payload)) + payload
+
+
+class Lector:
+    """Acumula bytes y devuelve los mensajes completos (pueden llegar partidos o juntos)."""
+
+    def __init__(self, max_bytes=1048576):
+        self.max_bytes = max_bytes
+        self._buf = b""
+
+    def alimentar(self, datos):
+        self._buf += datos
+        mensajes = []
+        while len(self._buf) >= CABECERA.size:
+            (longitud,) = CABECERA.unpack_from(self._buf)
+            if longitud > self.max_bytes:
+                raise MensajeInvalido("mensaje de %d bytes (máximo %d)" % (longitud, self.max_bytes))
+            fin = CABECERA.size + longitud
+            if len(self._buf) < fin:
+                break
+            payload, self._buf = self._buf[CABECERA.size:fin], self._buf[fin:]
+            try:
+                msg = json.loads(payload.decode("utf-8"))
+            except ValueError as e:
+                raise MensajeInvalido("payload no es JSON: %s" % e)
+            if not isinstance(msg, dict) or "type" not in msg:
+                raise MensajeInvalido("mensaje sin campo 'type'")
+            mensajes.append(msg)
+        return mensajes
 
 
 class Enlace:
@@ -37,6 +99,8 @@ class Enlace:
         self.peer = None
         self.ultimo_rx = None
         self.bytes_rx = 0
+        self.nodo = None          # body de su HELLO (role, node)
+        self.ultimo_estado = None  # body del último ROBOT_STATUS (solo robot)
         self._sock = None
         self._lock = threading.Lock()
 
@@ -48,6 +112,7 @@ class Enlace:
             self.peer = peer
             self.conectado = True
             self.ultimo_rx = time.time()
+            self.nodo = None
             return anterior
 
     def desconectar(self, sock):
@@ -58,6 +123,17 @@ class Enlace:
             self._sock = None
             self.conectado = False
             return True
+
+    def cortar(self):
+        """Cierra la conexión actual desde fuera (latidos perdidos); el hilo que la atiende termina solo."""
+        with self._lock:
+            sock = self._sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            sock.close()
 
     def anotar_rx(self, n):
         with self._lock:
@@ -78,6 +154,8 @@ class Enlace:
                 "peer": "%s:%d" % self.peer if self.peer else None,
                 "ultimo_rx": self.ultimo_rx,
                 "bytes_rx": self.bytes_rx,
+                "nodo": self.nodo,
+                "ultimo_estado": self.ultimo_estado,
             }
 
 
@@ -92,20 +170,27 @@ class ServidorIntermedio:
             "vision": s.getint("port_vision"),
             "robot": s.getint("port_robot"),
         }
-        # Un extremo se da por caído tras missed_beats latidos sin recibir nada (P5); se usa en C5
-        self.timeout_latido = (cfg.getfloat("protocol", "heartbeat_s", fallback=1.0)
-                               * cfg.getint("protocol", "missed_beats", fallback=3))
+        # Latido cada heartbeat_s; un extremo se da por caído tras missed_beats latidos sin recibir nada (P5)
+        self.periodo_latido = cfg.getfloat("protocol", "heartbeat_s", fallback=1.0)
+        self.timeout_latido = self.periodo_latido * cfg.getint("protocol", "missed_beats", fallback=3)
+        self.timeout_ack = cfg.getfloat("protocol", "ack_timeout_s", fallback=2.0)
+        self.timeout_orden = cfg.getfloat("protocol", "order_timeout_s", fallback=60.0)
+        self.version = cfg.getint("protocol", "version", fallback=1)
+        self.max_bytes = cfg.getint("protocol", "max_message_bytes", fallback=1048576)
         self.tls = cfg.getboolean("tls", "enabled", fallback=False)
 
         self.enlaces = {nombre: Enlace(nombre) for nombre in self.puertos}
         self.eventos = collections.deque(maxlen=MAX_EVENTOS)
+        self._ids = itertools.count(1)
+        self._orden = None            # ORDER en curso: {"id", "piece", "routine", "t", "ack"}
+        self._lock_orden = threading.Lock()
         self._escucha = {}
         self._parar = threading.Event()
 
     # ------------------------------------------------------------------ ciclo de vida
 
     def iniciar(self):
-        """Abre los sockets de escucha y lanza un hilo de aceptación por conducto."""
+        """Abre los sockets de escucha y lanza un hilo de aceptación por conducto y el de latidos."""
         for nombre, puerto in self.puertos.items():
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -119,6 +204,7 @@ class ServidorIntermedio:
                 target=self._aceptar, args=(nombre, sock), name="aceptar-" + nombre, daemon=True
             ).start()
             log.info("Conducto %s escuchando en %s:%d", nombre, self.host, self.puertos[nombre])
+        threading.Thread(target=self._vigilar, name="latidos", daemon=True).start()
         self.registrar_evento("arranque", "servidor iniciado (TLS %s)" % ("sí" if self.tls else "no"))
 
     def detener(self):
@@ -161,13 +247,17 @@ class ServidorIntermedio:
             ).start()
 
     def _atender(self, enlace, conn):
+        lector = Lector(self.max_bytes)
         try:
             while not self._parar.is_set():
                 datos = conn.recv(TAM_BUFFER)
                 if not datos:
                     break
-                enlace.anotar_rx(len(datos))
-                self._al_recibir(enlace.nombre, datos)
+                enlace.anotar_rx(len(datos))  # cualquier dato cuenta como señal de vida
+                for msg in lector.alimentar(datos):
+                    self._al_recibir(enlace.nombre, msg)
+        except MensajeInvalido as e:
+            self.registrar_evento("mensaje_invalido", "%s: %s; se cierra la conexión" % (enlace.nombre, e))
         except OSError as e:
             log.debug("Error en %s: %s", enlace.nombre, e)
         finally:
@@ -175,28 +265,172 @@ class ServidorIntermedio:
                 self.registrar_evento("enlace_abajo", "%s desconectado" % enlace.nombre)
             conn.close()
 
-    # ------------------------------------------------------------------ reenvío
+    # ------------------------------------------------------------------ mensajes
 
-    def _al_recibir(self, origen, datos):
-        """Procesa lo recibido por un conducto.
+    def nuevo(self, tipo, body=None, piece=None, ref=None):
+        """Mensaje con el sobre común (docs/contratos.md, apartado 3)."""
+        msg = {"v": self.version, "type": tipo, "id": next(self._ids)}
+        if ref is not None:
+            msg["ref"] = ref
+        if piece is not None:
+            msg["piece"] = piece
+        msg["ts"] = marca_tiempo()
+        msg["body"] = body if body is not None else {}
+        return msg
 
-        Provisional: reenvía los bytes tal cual al otro conducto.
-        TODO(C2): separar mensajes con src/proto y actuar según el tipo
-        (docs/contratos.md, apartado 5): PIECE_RESULT -> ACK y ORDER al robot;
-        ORDER_DONE -> ACK. Registrar el identificador de pieza.
-        """
-        destino = "robot" if origen == "vision" else "vision"
-        log.debug("%s -> %s: %d bytes", origen, destino, len(datos))
+    def enviar(self, destino, msg):
+        """Envía un mensaje por un conducto. Devuelve False si no se pudo."""
         try:
-            self.enlaces[destino].enviar(datos)
+            self.enlaces[destino].enviar(codificar(msg))
+            return True
         except (ConnectionError, OSError) as e:
-            self.registrar_evento("reenvio_fallido", "%s -> %s: %s" % (origen, destino, e))
+            self.registrar_evento("envio_fallido", "%s a %s: %s" % (msg["type"], destino, e), msg.get("piece"))
+            return False
+
+    def _error(self, destino, codigo, texto, piece=None, ref=None):
+        self.enviar(destino, self.nuevo("ERROR", {"code": codigo, "msg": texto}, piece=piece, ref=ref))
+
+    def _al_recibir(self, origen, msg):
+        """Procesa un mensaje completo recibido por un conducto (docs/contratos.md, apartados 4 y 5)."""
+        tipo = msg.get("type")
+        if tipo == "HEARTBEAT":
+            return  # basta con haber recibido algo (anotar_rx)
+        if tipo == "HELLO":
+            return self._hello(origen, msg)
+        if origen == "vision":
+            if tipo == "PIECE_RESULT":
+                return self._resultado_pieza(msg)
+        else:
+            if tipo == "ORDER_ACK":
+                return self._orden_confirmada(msg)
+            if tipo == "ROBOT_STATUS":
+                return self._estado_robot(msg)
+            if tipo == "ORDER_DONE":
+                return self._orden_terminada(msg)
+            if tipo == "ERROR":
+                return self._error_robot(msg)
+        if tipo not in ("ACK", "ERROR"):
+            log.warning("%s: tipo de mensaje no esperado %r", origen, tipo)
+
+    def _hello(self, origen, msg):
+        body = msg.get("body") or {}
+        if msg.get("v") != self.version:
+            self.registrar_evento("version_incompatible", "%s con versión %r" % (origen, msg.get("v")))
+            self._error(origen, "VERSION", "versión %r no compatible (servidor: %d)" % (msg.get("v"), self.version),
+                        ref=msg.get("id"))
+            self.enlaces[origen].cortar()
+            return
+        self.enlaces[origen].nodo = body
+        self.enviar(origen, self.nuevo("HELLO_ACK", {"heartbeat_s": self.periodo_latido}, ref=msg.get("id")))
+        self.registrar_evento("hello", "%s se presenta como %s" % (origen, body.get("node", "?")))
+
+    def _resultado_pieza(self, msg):
+        """Visión manda el resultado del OCR: ACK a visión y, si se puede, ORDER al robot."""
+        pieza, body = msg.get("piece"), msg.get("body") or {}
+        clase = body.get("class")
+        self.enviar("vision", self.nuevo("ACK", piece=pieza, ref=msg.get("id")))
+        self.registrar_evento("resultado", "clase %s, texto %r, confianza %s" % (clase, body.get("text"), body.get("confidence")), pieza)
+        if clase not in RUTINAS:
+            self.registrar_evento("clase_desconocida", "clase %r (válidas: %s)" % (clase, ", ".join(RUTINAS)), pieza)
+            return self._error("vision", "BAD_CLASS", "clase %r desconocida" % clase, pieza, msg.get("id"))
+        orden = None
+        with self._lock_orden:
+            ocupado = self._orden
+            if ocupado is None and self.enlaces["robot"].conectado:
+                orden = self.nuevo("ORDER", {"routine": clase}, piece=pieza)
+                self._orden = {"id": orden["id"], "piece": pieza, "routine": clase, "t": time.monotonic(), "ack": False}
+        if ocupado is not None:
+            self.registrar_evento("robot_ocupado", "llega pieza nueva con la orden de %s en curso" % ocupado["piece"], pieza)
+            return self._error("vision", "ROBOT_BUSY", "orden en curso para %s" % ocupado["piece"], pieza, msg.get("id"))
+        if orden is None:
+            self.registrar_evento("robot_sin_enlace", "no hay pasarela del robot conectada", pieza)
+            return self._error("vision", "ROBOT_LINK_DOWN", "pasarela del robot desconectada", pieza, msg.get("id"))
+        if self.enviar("robot", orden):
+            self.registrar_evento("orden", "ORDER %s al robot" % clase, pieza)
+        else:
+            self._terminar_orden(orden["id"])
+            self._error("vision", "ROBOT_LINK_DOWN", "no se pudo enviar la orden", pieza, msg.get("id"))
+
+    def _orden_en_curso(self, ref):
+        with self._lock_orden:
+            return self._orden if self._orden is not None and self._orden["id"] == ref else None
+
+    def _terminar_orden(self, ref):
+        with self._lock_orden:
+            if self._orden is not None and self._orden["id"] == ref:
+                self._orden = None
+
+    def _orden_confirmada(self, msg):
+        orden = self._orden_en_curso(msg.get("ref"))
+        if orden is None:
+            return log.warning("ORDER_ACK de una orden que no está en curso: ref=%r", msg.get("ref"))
+        if (msg.get("body") or {}).get("accepted"):
+            orden["ack"] = True
+            self.registrar_evento("orden_aceptada", "el robot acepta %s" % orden["routine"], orden["piece"])
+        else:
+            self._terminar_orden(orden["id"])  # el motivo llega en el ERROR que sigue
+            self.registrar_evento("orden_rechazada", "el robot rechaza %s" % orden["routine"], orden["piece"])
+
+    def _estado_robot(self, msg):
+        """Se guarda para la web y se reenvía a visión: la cámara captura cuando el robot espera."""
+        body = msg.get("body") or {}
+        self.enlaces["robot"].ultimo_estado = body
+        self.enviar("vision", self.nuevo("ROBOT_STATUS", body, piece=msg.get("piece")))
+
+    def _orden_terminada(self, msg):
+        pieza, body = msg.get("piece"), msg.get("body") or {}
+        self.enviar("robot", self.nuevo("ACK", piece=pieza, ref=msg.get("id")))
+        self._terminar_orden(msg.get("ref"))
+        self.registrar_evento("pieza_terminada", "resultado %s en %s ms" % (body.get("result"), body.get("elapsed_ms")), pieza)
+
+    def _error_robot(self, msg):
+        pieza, body = msg.get("piece"), msg.get("body") or {}
+        self._terminar_orden(msg.get("ref"))
+        self.registrar_evento("error_robot", "%s: %s" % (body.get("code"), body.get("msg")), pieza)
+        self.enviar("vision", self.nuevo("ERROR", body, piece=pieza))
+
+    # ------------------------------------------------------------------ latidos y tiempos
+
+    def _vigilar(self):
+        """Cada heartbeat_s: latido a cada enlace, enlaces mudos fuera y tiempos de la orden en curso."""
+        while not self._parar.wait(self.periodo_latido):
+            ahora = time.time()
+            for nombre, enlace in self.enlaces.items():
+                if not enlace.conectado:
+                    continue
+                if enlace.ultimo_rx is not None and ahora - enlace.ultimo_rx > self.timeout_latido:
+                    self.registrar_evento("latidos_perdidos", "%s sin señal durante %.1f s; se corta la conexión"
+                                          % (nombre, ahora - enlace.ultimo_rx))
+                    enlace.cortar()
+                    continue
+                self.enviar(nombre, self.nuevo("HEARTBEAT"))
+            self._comprobar_orden()
+
+    def _comprobar_orden(self):
+        """Sin ORDER_ACK en ack_timeout_s o sin ORDER_DONE en order_timeout_s: error y aviso a visión (P4)."""
+        with self._lock_orden:
+            orden = self._orden
+            if orden is None:
+                return
+            transcurrido = time.monotonic() - orden["t"]
+            if not orden["ack"] and transcurrido > self.timeout_ack:
+                motivo = "el robot no confirmó la orden en %g s" % self.timeout_ack
+            elif orden["ack"] and transcurrido > self.timeout_orden:
+                motivo = "la rutina no terminó en %g s" % self.timeout_orden
+            else:
+                return
+            self._orden = None
+        self.registrar_evento("timeout", motivo, orden["piece"])
+        self._error("vision", "TIMEOUT", motivo, orden["piece"])
 
     # ------------------------------------------------------------------ estado y eventos
 
-    def registrar_evento(self, tipo, detalle):
-        self.eventos.append({"t": time.time(), "tipo": tipo, "detalle": detalle})
-        log.info("[%s] %s", tipo, detalle)
+    def registrar_evento(self, tipo, detalle, pieza=None):
+        self.eventos.append({"t": time.time(), "tipo": tipo, "detalle": detalle, "pieza": pieza})
+        if pieza:
+            log.info("[%s] [%s] %s", pieza, tipo, detalle)
+        else:
+            log.info("[%s] %s", tipo, detalle)
 
     def estado(self):
         """Resumen para la interfaz web (formato pendiente de acordar con Se)."""
