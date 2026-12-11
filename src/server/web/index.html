@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Celda KUKA</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/examples/jsm/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+<header class="cabecera">
+  <h1>Celda KUKA</h1>
+  <nav class="nav" id="nav">
+    <a href="#vivo" data-ruta="vivo">En vivo</a>
+    <a href="#robot" data-ruta="robot">Robot</a>
+    <a href="#datos" data-ruta="datos">Datos</a>
+    <a href="#historial" data-ruta="historial">Historial</a>
+  </nav>
+</header>
+<a class="aviso oculto" id="aviso" role="alert" href="#historial/tipo=eventos"></a>
+
+<main>
+  <section class="pantalla" id="p-vivo">
+    <div class="vivo">
+      <div>
+        <button type="button" class="foto" aria-label="Ampliar la foto"><img id="foto" class="oculto" alt="Foto de la pieza"></button>
+        <div class="progreso" id="progreso"></div>
+      </div>
+      <div class="estado">
+        <div class="veredicto" id="veredicto"></div>
+        <div class="marcas" id="marcas"></div>
+      </div>
+    </div>
+    <p class="cuenta"><a id="ver-piezas" href="#historial"><b id="n-piezas">0</b> piezas hoy</a><a id="ver-malas" href="#historial"><b id="n-malas">0</b> malas</a></p>
+  </section>
+
+  <section class="pantalla oculto" id="p-robot">
+    <div class="visor" id="visor-wrap">
+      <canvas id="c-robot"></canvas>
+      <div class="camaras" id="camaras">
+        <button type="button" class="btn" data-c="pov">POV</button>
+        <button type="button" class="btn" data-c="general">General</button>
+        <button type="button" class="btn" data-c="cinta">Cinta</button>
+        <button type="button" class="btn" data-c="camara">Cámara</button>
+        <button type="button" class="btn" data-c="pilas">Pilas</button>
+      </div>
+      <span class="rotulo">Modelo aproximado (KR 16-2)</span>
+      <span class="rotulo sin-ejes" id="aviso-ejes">Sin lectura de ejes</span>
+      <span class="rotulo error oculto" id="err-urdf"></span>
+    </div>
+  </section>
+
+  <section class="pantalla oculto" id="p-datos">
+    <ol class="pasos" id="pasos"><li>Coger</li><li>Cámara</li><li>Girar</li><li>Apilar</li></ol>
+    <div class="cifras" id="cifras"></div>
+    <div class="graficas">
+      <section>
+        <h2><span id="vel-titulo">Velocidad del robot</span><b id="vel-valor">—</b></h2>
+        <div class="grafica" id="g-vel"></div>
+      </section>
+      <section>
+        <h2>Velocidad por eje</h2>
+        <div class="ejes" id="g-ejes"></div>
+      </section>
+      <section>
+        <h2>Piezas por hora<span class="leyenda"><span><i></i>Buenas</span><span><i class="mala"></i>Malas</span></span></h2>
+        <div class="grafica" id="g-horas"></div>
+      </section>
+      <section>
+        <h2>Defectos de hoy</h2>
+        <div class="grafica" id="g-defectos"></div>
+      </section>
+    </div>
+  </section>
+
+  <section class="pantalla oculto" id="p-historial">
+    <div class="barra">
+      <div class="grupo" id="hist-tipo">
+        <button type="button" class="btn activo" data-v="piezas">Piezas</button>
+        <button type="button" class="btn" data-v="eventos">Eventos</button>
+      </div>
+      <input type="search" class="btn" id="hist-q" placeholder="Buscar" aria-label="Buscar">
+      <select class="btn" id="hist-r" aria-label="Resultado"></select>
+      <input type="date" class="btn" id="hist-dia" aria-label="Día">
+      <button type="button" class="btn oculto" id="hist-limpiar">Quitar filtros</button>
+      <span class="hueco" id="hist-count"></span>
+      <button type="button" class="btn" id="hist-csv">CSV</button>
+    </div>
+    <div class="tabla" id="tabla-piezas">
+      <table>
+        <thead id="hist-cab"><tr>
+          <th><button type="button" data-o="ts">Fin</button></th>
+          <th><button type="button" data-o="pieza">Pieza</button></th>
+          <th><button type="button" data-o="resultado">Resultado</button></th>
+          <th><button type="button" data-o="serie">Serie</button></th>
+          <th><button type="button" data-o="ms">Duración</button></th>
+        </tr></thead>
+        <tbody id="hist-filas"></tbody>
+      </table>
+    </div>
+    <div class="tabla oculto" id="tabla-eventos">
+      <table class="eventos">
+        <thead><tr><th>Hora</th><th>Evento</th></tr></thead>
+        <tbody id="ev-filas"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="pantalla oculto" id="p-pieza">
+    <div class="barra">
+      <a class="btn" href="#historial">Volver</a>
+      <h2 id="ficha-titulo">Pieza</h2>
+      <span class="etiqueta" id="ficha-res"></span>
+      <span class="hueco" id="ficha-datos"></span>
+      <button type="button" class="btn" id="ficha-ant" aria-label="Pieza anterior de la lista">←</button>
+      <span id="ficha-pos"></span>
+      <button type="button" class="btn" id="ficha-sig" aria-label="Pieza siguiente de la lista">→</button>
+      <button type="button" class="btn" id="ficha-imprimir">Imprimir</button>
+    </div>
+    <div class="ficha">
+      <button type="button" class="foto" aria-label="Ampliar la foto"><img id="ficha-grande" alt="Vista ampliada"></button>
+      <div class="minis" id="ficha-minis"></div>
+    </div>
+  </section>
+</main>
+
+<div class="tip oculto" id="tip"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
