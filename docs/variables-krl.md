@@ -52,7 +52,7 @@ stateDiagram-v2
 
 ## 5. Configuración
 
-En `config/ejemplo.ini`, la sección `[robot]` tiene hoy tres variables provisionales (`var_order`, `var_class` y `var_done`). Con esta tabla se sustituyen por una sola, `var_state = estado_g4`, junto con los valores de cada orden. El cambio se hace en el código del C2 (simulador de robot) para no dejar la pasarela y la configuración desacopladas.
+En `config/ejemplo.ini`, la sección `[robot]` tiene una sola variable, `var_state = ESTADO_G4` (KRL no distingue mayúsculas). Los valores de cada orden (`ROTATE` 2, `GOOD` 3, `BAD` 4) están en `RUTINAS`, en `src/gw_robot/pasarela.py`.
 
 ## 6. Pendiente con Robótica
 
