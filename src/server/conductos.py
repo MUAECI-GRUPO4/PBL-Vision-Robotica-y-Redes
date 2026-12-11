@@ -1,4 +1,7 @@
-"""Esqueleto del servidor intermedio (tarea 1.3).
+"""Conductos de Redes del servidor intermedio (tarea 1.3): esqueleto de los dos enlaces de las pasarelas.
+
+Se abre con `python3 src/server --config-conductos config/ejemplo.ini` junto al resto del servidor, o solo con
+`python3 src/server/conductos.py --config config/ejemplo.ini`.
 
 Estado en C5:
   - escucha en los dos conductos (visión y robot), un cliente por conducto;
@@ -435,3 +438,30 @@ class ServidorIntermedio:
             "enlaces": {n: e.estado() for n, e in self.enlaces.items()},
             "eventos": list(self.eventos),
         }
+
+
+def main():
+    import argparse
+    import configparser
+
+    parser = argparse.ArgumentParser(description="Conductos del servidor intermedio de PBL 1")
+    parser.add_argument("--config", default="config/ejemplo.ini", help="fichero de configuración")
+    args = parser.parse_args()
+    cfg = configparser.ConfigParser()
+    if not cfg.read(args.config, encoding="utf-8"):
+        parser.error("no se pudo leer %s" % args.config)
+    logging.basicConfig(level=cfg.get("node", "log_level", fallback="INFO"),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    servidor = ServidorIntermedio(cfg)
+    servidor.iniciar()
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        servidor.detener()
+
+
+if __name__ == "__main__":
+    main()
