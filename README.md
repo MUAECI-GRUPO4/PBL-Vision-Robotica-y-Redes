@@ -18,6 +18,7 @@ robot KUKA ─KukaVarProxy─ pasarela-R ══TLS══╝
 | `src/pki` | scripts de la CA propia y de los certificados (sin claves privadas) |
 | `src/sims` | simuladores: robot KVP falso, HALCON falso y de visión |
 | `tests/servidor` | pruebas del servidor intermedio y su web (sin hardware) |
+| `tests/gw_robot`, `tests/vision_gw` | pruebas de las pasarelas (sin hardware) |
 | `deploy/` | servicios (systemd o Compose) |
 
 Normas de Git en [`CONTRIBUTING.md`](CONTRIBUTING.md).
