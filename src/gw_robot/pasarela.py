@@ -271,6 +271,7 @@ class PasarelaRobot:
         if self._kvp_caido and orden is None:
             return
         self._kvp_caido = True
+        self._ultimo_estado = None  # al volver se comunica otra vez, aunque no haya cambiado
         pieza = orden.get("piece") if orden else None
         ref = orden.get("id") if orden else None
         log.error("[%s] KukaVarProxy no responde: %s", pieza, error)

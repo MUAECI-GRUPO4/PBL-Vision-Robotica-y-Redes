@@ -303,6 +303,10 @@ class ServidorIntermedio:
         finally:
             if enlace.desconectar(conn):
                 self.registrar_evento("enlace_abajo", "%s desconectado" % enlace.nombre)
+                if enlace.nombre == "robot":
+                    enlace.ultimo_estado = None  # sin pasarela del robot no se sabe cómo está
+                    if self.enlaces["vision"].conectado:
+                        self._error("vision", "ROBOT_LINK_DOWN", "pasarela del robot desconectada")
             conn.close()
 
     # ------------------------------------------------------------------ mensajes
@@ -363,6 +367,9 @@ class ServidorIntermedio:
         self.enlaces[origen].nodo = body
         self.enviar(origen, self.nuevo("HELLO_ACK", {"heartbeat_s": self.periodo_latido}, ref=msg.get("id")))
         self.registrar_evento("hello", "%s se presenta como %s" % (origen, body.get("node", "?")))
+        estado = self.enlaces["robot"].ultimo_estado
+        if origen == "vision" and estado is not None:
+            self.enviar("vision", self.nuevo("ROBOT_STATUS", estado))  # recién conectada, no lo sabe
 
     def _resultado_pieza(self, msg):
         """Visión manda el resultado del OCR: ACK a visión y, si se puede, ORDER al robot."""
@@ -425,6 +432,8 @@ class ServidorIntermedio:
 
     def _error_robot(self, msg):
         pieza, body = msg.get("piece"), msg.get("body") or {}
+        if body.get("code") == "KVP_DOWN":
+            self.enlaces["robot"].ultimo_estado = None
         self._terminar_orden(msg.get("ref"))
         self.registrar_evento("error_robot", "%s: %s" % (body.get("code"), body.get("msg")), pieza)
         self.enviar("vision", self.nuevo("ERROR", body, piece=pieza))
