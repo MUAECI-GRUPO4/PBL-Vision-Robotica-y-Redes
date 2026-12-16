@@ -272,6 +272,43 @@ def main():
     finally:
         for p in procs:
             p.terminate()
+    # con las pasarelas: el servidor no conecta con el robot; los ejes llegan por el conducto 2
+    kp7, wp7, pv7, pr7 = libre(), libre(), libre(), libre()
+    ini7 = tmp / "pasarelas.ini"
+    ini7.write_text(f"[node]\nlog_level = ERROR\n[server]\nhost = 127.0.0.1\nport_vision = {pv7}\nport_robot = {pr7}\n[protocol]\n"
+                    f"[robot]\nkvp_host = 127.0.0.1\nkvp_port = {kp7}\nserver_host = 127.0.0.1\nreconnect_s = 0.3\n", encoding="utf-8")
+    pp7 = libre()
+    servidor = [sys.executable, str(SERVIDOR), "--puerto", str(pp7), "--web-puerto", str(wp7), "--web-host", "127.0.0.1", "--imagenes", str(tmp / "i7"),
+                "--config", str(cfg), "--log-dir", str(tmp / "logs7"), "--config-conductos", str(ini7)]
+    procs = [subprocess.Popen([sys.executable, str(SIMS / "kvp_falso.py"), "--modo", "g4pbl2", "--puerto", str(kp7), "--t-pick", "3"], stdout=subprocess.DEVNULL)]
+    time.sleep(0.5)
+    procs.append(subprocess.Popen(servidor, stdout=subprocess.DEVNULL))
+    time.sleep(1.0)
+    try:
+        check("pasarelas: sin telemetría el robot sale desconectado", json.loads(get(wp7, "/api/estado")[2])["enlace"]["robot"] is False)
+        gw = subprocess.Popen([sys.executable, "-m", "src.gw_robot", "--config", str(ini7)], cwd=RAIZ, stdout=subprocess.DEVNULL)
+        procs.append(gw)
+        sse7 = Sse(wp7)
+        sse7.start()
+        time.sleep(4.5)
+        api = json.loads(get(wp7, "/api/estado")[2])
+        check("pasarelas: ejes, velocidad y fase llegan por el conducto 2", api["enlace"]["robot"] and len(api["ejes"] or []) == 6
+              and api["vel"]["tcp"] is not None and api["vel"]["ov"] == 100 and api["fase"] == "EN_POSICION")
+        distintos = {tuple(e["a"]) for e in sse7.eventos if e["t"] == "ejes" and e["a"]}
+        check("pasarelas: la web recibe el movimiento del robot", len(distintos) >= 12)
+        with socket.socket() as s7:
+            check("pasarelas: el puerto de HALCON (5600) no se abre", s7.connect_ex(("127.0.0.1", pp7)) != 0)
+        gw.terminate()
+        time.sleep(2.0)
+        check("pasarelas: si cae la pasarela del robot, la web lo enseña", json.loads(get(wp7, "/api/estado")[2])["enlace"]["robot"] is False)
+    finally:
+        for p in procs:
+            p.terminate()
+    ini7.write_text(ini7.read_text(encoding="utf-8") + "[tls]\nenabled = yes\n", encoding="utf-8")
+    r = subprocess.run(servidor + ["--kvp-host", "127.0.0.1"], capture_output=True, timeout=10)
+    check("con TLS no se admite --kvp-host", r.returncode == 2 and b"TLS" in r.stderr)
+    r = subprocess.run([sys.executable, str(SERVIDOR)], capture_output=True, timeout=10)
+    check("sin --kvp-host ni --config-conductos no arranca", r.returncode == 2)
     print("RESULTADO:", "FALLOS " + str(len(fallos)) if fallos else "todo PASS")
     sys.exit(1 if fallos else 0)
 

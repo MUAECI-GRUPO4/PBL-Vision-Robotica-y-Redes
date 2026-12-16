@@ -10,6 +10,7 @@ Estado en C5:
       HELLO -> HELLO_ACK (o ERROR VERSION y cierre)
       visión PIECE_RESULT -> ACK a visión y ORDER al robot
       visión VISION_EVENT -> a la web (al_evento_vision), con su foto si la lleva
+      robot ROBOT_TELEMETRY -> a la web (al_telemetria)
       robot ORDER_ACK, ROBOT_STATUS (se reenvía a visión), ORDER_DONE -> ACK, ERROR
   - latidos (P5): envía HEARTBEAT cada heartbeat_s y da un enlace por caído
     tras missed_beats latidos sin recibir nada; entonces corta la conexión
@@ -205,6 +206,7 @@ class ServidorIntermedio:
         self.enlaces = {nombre: Enlace(nombre) for nombre in self.puertos}
         self.eventos = collections.deque(maxlen=MAX_EVENTOS)
         self.al_evento_vision = None  # función que recibe el body de cada VISION_EVENT (la pone __main__.py)
+        self.al_telemetria = None     # ídem con cada ROBOT_TELEMETRY
         self._ids = itertools.count(1)
         self._orden = None            # ORDER en curso: {"id", "piece", "routine", "t", "ack"}
         self._lock_orden = threading.Lock()
@@ -311,7 +313,7 @@ class ServidorIntermedio:
                     if self.enlaces["vision"].conectado:
                         self._error("vision", "ROBOT_LINK_DOWN", "pasarela del robot desconectada")
                 else:
-                    self._evento_vision({"halcon": {"t": "enlace", "conectado": False}})
+                    self._para_la_web(self.al_evento_vision, {"body": {"halcon": {"t": "enlace", "conectado": False}}})
             conn.close()
 
     # ------------------------------------------------------------------ mensajes
@@ -350,12 +352,14 @@ class ServidorIntermedio:
             if tipo == "PIECE_RESULT":
                 return self._resultado_pieza(msg)
             if tipo == "VISION_EVENT":
-                return self._evento_vision(msg.get("body"))
+                return self._para_la_web(self.al_evento_vision, msg)
         else:
             if tipo == "ORDER_ACK":
                 return self._orden_confirmada(msg)
             if tipo == "ROBOT_STATUS":
                 return self._estado_robot(msg)
+            if tipo == "ROBOT_TELEMETRY":
+                return self._para_la_web(self.al_telemetria, msg)
             if tipo == "ORDER_DONE":
                 return self._orden_terminada(msg)
             if tipo == "ERROR":
@@ -405,14 +409,14 @@ class ServidorIntermedio:
             self._terminar_orden(orden["id"])
             self._error("vision", "ROBOT_LINK_DOWN", "no se pudo enviar la orden", pieza, msg.get("id"))
 
-    def _evento_vision(self, body):
-        """Lo que HALCON cuenta para la web. Es informativo: un fallo aquí no puede tocar el conducto."""
-        if self.al_evento_vision is None:
+    def _para_la_web(self, destino, msg):
+        """VISION_EVENT y ROBOT_TELEMETRY. Son informativos: un fallo aquí no puede tocar el conducto."""
+        if destino is None:
             return
         try:
-            self.al_evento_vision(body)
+            destino(msg.get("body"))
         except Exception as e:
-            log.warning("VISION_EVENT no mostrado en la web: %r", e)
+            log.warning("%s no mostrado en la web: %r", msg.get("type"), e)
 
     def _orden_en_curso(self, ref):
         with self._lock_orden:

@@ -9,9 +9,14 @@ HALCON ─VCP/1, TCP 5600─►  vcp.py ──KukaVarProxy :7000──► KRC4
                              ▼
                           hub.py ─► web.py ─ SSE + /img ─► navegador (:8081, solo lectura)
 pasarela-V ══conducto 1══╗
-                          ╠═ conductos.py (esqueleto de Redes, opcional)
+                          ╠═ conductos.py (TLS mutuo)
 pasarela-R ══conducto 2══╝
 ```
+
+Hay dos formas de arrancarlo:
+
+- **Con pasarelas** (`--config-conductos`, la de la entrega): todo llega por los dos conductos. El servidor no conecta con el robot ni abre el puerto 5600; los ejes de la web llegan en `ROBOT_TELEMETRY`.
+- **Sin pasarelas** (`--kvp-host`, la parte de arriba del dibujo): puente directo HALCON–robot, **en claro**, para pruebas de Visión. Con `[tls] enabled = yes` el servidor no deja usarlo.
 
 Las referencias a `vision/…` (docs, herramientas, KRL) son del proyecto de Visión, que llega a `main` con la rama `pbl1/vision-final`.
 
@@ -24,11 +29,11 @@ Guía didáctica con dibujos y ejemplos: `docs/guia_servidor/guia_servidor.pdf` 
 | `__main__.py` | Arranque y argumentos. `python3 src/server ...` |
 | `vcp.py` | Protocolo VCP/1: `Puente` (modo `v`, variables `V_*`) y `PuenteG4` (modo `g4pbl2`, `ESTADO_G4`); servidor TCP del puerto 5600 y recepción de `img_push` |
 | `kvp.py` | Cliente de KukaVarProxy |
-| `telemetria.py` | Hilo que lee ejes (`$AXIS_ACT`), velocidades y fase del KRC4 para la web |
+| `telemetria.py` | Hilo que lee ejes (`$AXIS_ACT`), velocidades y fase del KRC4 para la web; `RobotDePasarela` los toma del conducto 2 |
 | `hub.py` | Estado compartido y reparto de eventos a los navegadores (cola por suscriptor). Persiste `historial.jsonl` (una línea por pieza terminada, con sus vistas) y `eventos.jsonl` en `--log-dir` (def. `logs/`); los eventos se recargan al arrancar |
 | `web.py`, `web/` | Servidor HTTP de solo lectura (`/`, `/events`, `/img/<n>.jpg`, `/api/estado`, `/api/historial`) y la página: 4 pantallas (En vivo, Robot, Datos, Historial) más la ficha de pieza `#pieza/<id>` imprimible; estilo ISA-101 (grises, color solo en OK/NOK y alarmas) |
 | `web/nav.js`, `vivo.js`, `historial.js`, `graficos.js`, `util.js` | Rutas por `#hash`; pieza actual (foto, veredicto y sellos); historial con búsqueda, filtros, orden y eventos, y ficha; cifras del día, pasos, velocidades, piezas por hora y defectos en SVG; utilidades y `pasaFiltro` (prueba: `node tests/servidor/test_filtro.mjs`) |
-| `conductos.py` | Los dos conductos de Redes (visión y robot), esqueleto de la tarea 1.3; TLS pendiente (H3) |
+| `conductos.py` | Los dos conductos de Redes (visión y robot), con TLS mutuo (`src/pki/tls_comun.py`) |
 | `depuracion.py` | Registro temporal `--depurar` |
 | `probar_kvp.py`, `probar_ejes.py` | Comprobar la conexión con el KRC4 sin HALCON |
 
@@ -40,7 +45,7 @@ Los módulos se importan entre sí por nombre (sin paquete), así que funciona i
 ```
 python3 src/server --kvp-host 10.172.21.202 --modo g4pbl2 --var-clase ""      # HALCON en el mismo equipo
 python3 src/server --kvp-host IP_KRC4 --modo g4pbl2 --host 0.0.0.0 --halcon-ip IP_PC --recibir-imagenes   # HALCON en otro PC
-python3 src/server --kvp-host IP_KRC4 --config-conductos config/ejemplo.ini    # y además los conductos de Redes
+python3 src/server --config-conductos config/servidor.ini                      # con las pasarelas (entrega)
 python3 src/server/conductos.py --config config/ejemplo.ini                    # solo los conductos, como antes
 ```
 Argumentos principales: `--puerto` (5600), `--web-puerto` (8081; 0 = sin web), `--web-host`, `--imagenes`, `--halcon-ip`, `--recibir-imagenes`, `--depurar`, `--log-dir`, `--config` (`vision.json`, para leer `disco.*`). Sin `--imagenes`, `--config` ni `--log-dir`, usa `halcon/…` y `logs/` de `vision/` (repo) o de la raíz de la demo.
@@ -114,6 +119,6 @@ Detalle completo en `vision/docs/ESTADO.md` (sección «4/12: servidor intermedi
 se eliminó la vía de imágenes por el puerto 8082 (`servidor_imagenes.py`, `--imagenes-url`), que `img_push` por el 5600 sustituye; ninguna otra función se quitó.
 
 ## Pendiente (sin cambiar de sitio)
-- Los conductos siguen siendo un esqueleto que reenvía bytes; falta `src/proto`, el contrato de `docs/contratos.md` y TLS mutuo.
+- Falta `src/proto`: los conductos usan una copia mínima del formato de mensajes.
 - `src/gw_robot/kukavarproxy.py` es un esqueleto: `kvp.py` ya hace ese trabajo y podría reutilizarse cuando se implemente la pasarela-R.
 - La web de Redes prevista en `src/web/README.md` (pestañas Estado, Piezas, Robot, Eventos, Métricas) no existe; hoy se usa la página 3D de `web/`.

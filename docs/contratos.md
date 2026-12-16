@@ -13,6 +13,7 @@ robot KUKA ─KukaVarProxy :7000─(claro)─ pasarela-R ══TLS, conducto 2�
 - Ambas pasarelas son **clientes TLS** y el servidor intermedio escucha en dos puertos (conducto 1 para visión, conducto 2 para robot). Así ninguna zona abre un puerto de entrada.
 - Una **conexión persistente** por conducto, con latidos: se paga el handshake TLS una vez y no por pieza (se medirá en R4).
 - Solo los tramos internos de cada zona van en claro (S5): cámaras a PC de visión y pasarela-R a KukaVarProxy.
+- El servidor intermedio **no conecta con el robot**: los ejes que enseña la web también llegan por el conducto 2 (`ROBOT_TELEMETRY`).
 - No se usan las funciones de C3 Bridge (control de programas, ficheros): solo variables de KukaVarProxy, para limitar lo que podría hacer un atacante desde la red.
 
 ## 2. Delimitación de mensajes (P1)
@@ -58,6 +59,7 @@ TCP entrega un flujo de bytes. Cada mensaje va así:
 | `ORDER` | servidor a pasarela-R | `ORDER_ACK` en menos de `ack_timeout_s` (P4) |
 | `ORDER_ACK` | pasarela-R a servidor | -- |
 | `ROBOT_STATUS` | pasarela-R a servidor | -- (al cambiar y cada segundo mientras `RUNNING`) |
+| `ROBOT_TELEMETRY` | pasarela-R a servidor | -- (informativo: ejes y velocidades para la web, `robot.telemetry_hz` veces por segundo) |
 | `ORDER_DONE` | pasarela-R a servidor | `ACK` |
 | `ACK` | cualquiera | -- |
 | `ERROR` | cualquiera | -- |
@@ -101,6 +103,10 @@ Ejemplos:
 ```
 
 ```json
+{"v":1,"type":"ROBOT_TELEMETRY","id":9,"ts":"2026-12-07T10:15:31.825Z","body":{"estado_g4":2,"vars":{"$AXIS_ACT":"{E6AXIS: A1 112.5, A2 -66.8, A3 66.8, A4 0.0, A5 0.0, A6 15.0, E1 0.0}","$VEL_ACT":"0.12","$OV_PRO":"100"}}}
+```
+
+```json
 {"v":1,"type":"ORDER_DONE","id":7,"piece":"P20261207-101530-001","ts":"2026-12-07T10:15:42.100Z","body":{"result":"OK"}}
 ```
 
@@ -115,6 +121,8 @@ Contenido de `VISION_EVENT`:
 - `halcon`: mensaje de HALCON tal cual (`pieza_ini`, `imagen`, `pieza_fin`, `evento`, `cmd`, o `get_estado` cuando cambia la fase), o `{"t":"enlace","conectado":true}` si HALCON se conecta o se va de la pasarela.
 - `respuesta`: lo que la pasarela contestó a HALCON (no va en `enlace`).
 - `jpeg`: solo en `imagen` (la vista) y `pieza_fin` (el disco), si hay foto. El mensaje entero debe caber en `max_message_bytes`.
+
+Contenido de `ROBOT_TELEMETRY`: `vars` lleva el texto de cada variable tal como lo da KukaVarProxy. `$AXIS_ACT` va en todas las muestras, y `$VEL_ACT` y `$OV_PRO` en una de cada cuatro. La que el robot no dé se omite.
 
 La foto se envía **después** de que el robot acepte la orden que la sigue, para no retrasarla. Si se cae el servidor, la pasarela guarda estos mensajes y los envía al reconectar; uno puede llegar repetido.
 
@@ -143,6 +151,7 @@ Si `ORDER_ACK` no llega en `ack_timeout_s`, el servidor lo registra como error d
 | Espera de confirmación de una orden | 2 s | `protocol.ack_timeout_s` |
 | Duración máxima de una rutina | 60 s | `protocol.order_timeout_s` |
 | Sondeo de variables del robot | 200 ms | `robot.poll_ms` |
+| Telemetría para la web | 8 por segundo | `robot.telemetry_hz` |
 
 ## 7. Preguntas abiertas
 

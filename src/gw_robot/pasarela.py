@@ -23,6 +23,10 @@ comprueba que el servidor es [tls] server_name y presenta su certificado de pasa
 hilo de red lee y el del robot escribe en la misma conexión, se usa CanalSeguro (un cerrojo).
 Si el handshake falla se registra el motivo y se reintenta como cualquier otro fallo de conexión.
 
+Telemetría: un tercer hilo lee los ejes, las velocidades y ESTADO_G4 para la web y los manda en
+ROBOT_TELEMETRY. Solo lee, y con su propia conexión a KukaVarProxy: nunca hace esperar a una orden.
+Así el servidor no habla con el robot y fuera de su zona no hay tráfico en claro (S5).
+
 Pendiente:
   - src/proto (DL): sustituir mensajes.py por la librería común.
 """
@@ -52,6 +56,10 @@ ESPERANDO = 1
 
 PERIODO_STATUS_S = 1.0
 
+# Variables de sistema de ROBOT_TELEMETRY: en cada muestra, y una de cada cuatro (cambian poco)
+VARS_EJES = ("$AXIS_ACT",)
+VARS_VELOCIDAD = ("$VEL_ACT", "$OV_PRO")
+
 
 def modulo_tls():
     """src/pki/tls_comun.py (tarea 1.2). Solo se importa con TLS activado."""
@@ -80,6 +88,8 @@ class PasarelaRobot:
 
         self.kuka = ClienteKukaVarProxy(r.get("kvp_host"), r.getint("kvp_port", 7000),
                                         r.getfloat("kvp_timeout_s", 2.0))
+        self.kuka_telemetria = ClienteKukaVarProxy(self.kuka.host, self.kuka.puerto, self.kuka.timeout)
+        self.hz_telemetria = r.getfloat("telemetry_hz", 8.0)  # 0 = sin telemetría
         self.var_estado = r.get("var_state", "ESTADO_G4")
         self.periodo_sondeo = r.getint("poll_ms", 200) / 1000.0
         self.timeout_rutina = cfg.getfloat("protocol", "order_timeout_s", fallback=60.0)
@@ -91,10 +101,11 @@ class PasarelaRobot:
         self._sock = None
         self._ultimo_tx = 0.0
         self._lock_envio = threading.Lock()
+        self._saludado = False        # HELLO enviado en la conexión actual; con _lock_envio
         self._lock_orden = threading.Lock()
         self._orden = None            # ORDER aceptada, pendiente o en curso
         self._ultimo_estado = None    # último ESTADO_G4 comunicado
-        self._kvp_caido = False
+        self._kvp_caido = None        # último error mientras KukaVarProxy no responde
         self._hilo_robot = None
         self._parar = threading.Event()
 
@@ -133,11 +144,17 @@ class PasarelaRobot:
         if self._hilo_robot is None:
             self._hilo_robot = threading.Thread(target=self._bucle_robot, name="robot", daemon=True)
             self._hilo_robot.start()
+            if self.hz_telemetria > 0:
+                threading.Thread(target=self._bucle_telemetria, name="telemetria", daemon=True).start()
         while self.conectar_servidor():
             lector = Lector(self.max_bytes)
             self._enviar(self.emisor.nuevo("HELLO", {"role": "robot", "node": self.nombre_nodo}))
+            with self._lock_envio:  # desde aquí, una caída de KukaVarProxy la avisa el hilo del robot
+                self._saludado, caido = True, self._kvp_caido
             if self._ultimo_estado is not None:
                 self._enviar_estado(self._ultimo_estado)  # el servidor recién conectado no lo sabe
+            elif caido is not None:
+                self._enviar(self.emisor.nuevo("ERROR", {"code": "KVP_DOWN", "msg": caido}))
             # recv con tiempo límite para poder mandar latidos aunque el servidor calle
             self._sock.settimeout(min(self.periodo_latido / 2, 0.5))
             ultimo_rx = time.monotonic()
@@ -167,6 +184,7 @@ class PasarelaRobot:
             finally:
                 with self._lock_envio:
                     sock, self._sock = self._sock, None
+                    self._saludado = False
                 if sock is not None:
                     sock.close()
             if not self._parar.is_set():
@@ -260,22 +278,47 @@ class PasarelaRobot:
                 self._enviar_estado(estado)
             self._parar.wait(self.periodo_sondeo)
 
+    def _bucle_telemetria(self):
+        n = 0
+        try:
+            while not self._parar.wait(1.0 / self.hz_telemetria):
+                if self._sock is None:
+                    continue  # sin servidor no se molesta al robot
+                try:
+                    body = {"estado_g4": int(float(self.kuka_telemetria.leer(self.var_estado))), "vars": {}}
+                except (ErrorKVP, ValueError) as e:
+                    log.debug("Sin telemetría: %s", e)  # de avisar de la caída se ocupa el hilo del robot
+                    self._parar.wait(self.reintento_s)
+                    continue
+                for variable in VARS_EJES + (VARS_VELOCIDAD if n % 4 == 0 else ()):
+                    try:
+                        body["vars"][variable] = self.kuka_telemetria.leer(variable)
+                    except ErrorKVP as e:
+                        log.debug("Variable sin leer: %s", e)
+                n += 1
+                self._enviar(self.emisor.nuevo("ROBOT_TELEMETRY", body))
+        finally:
+            self.kuka_telemetria.cerrar()
+
     def leer_estado(self):
         valor = int(float(self.kuka.leer(self.var_estado)))
-        if self._kvp_caido:
+        if self._kvp_caido is not None:
             log.info("KukaVarProxy responde de nuevo")
-            self._kvp_caido = False
+            self._kvp_caido = None
         return valor
 
     def _avisar_kvp_caido(self, error, orden=None):
         """ERROR KVP_DOWN una vez por caída, no en cada reintento (docs/secuencia-pieza.md, E4)."""
-        if self._kvp_caido and orden is None:
+        if self._kvp_caido is not None and orden is None:
             return
-        self._kvp_caido = True
+        with self._lock_envio:
+            self._kvp_caido, saludado = str(error), self._saludado
         self._ultimo_estado = None  # al volver se comunica otra vez, aunque no haya cambiado
         pieza = orden.get("piece") if orden else None
         ref = orden.get("id") if orden else None
         log.error("[%s] KukaVarProxy no responde: %s", pieza, error)
+        if not saludado:
+            return  # se avisa al conectar, detrás del HELLO
         self._enviar(self.emisor.nuevo("ERROR", {"code": "KVP_DOWN", "msg": str(error)}, piece=pieza, ref=ref))
 
     def _enviar_estado(self, estado, pieza=None, transcurrido_ms=None):
