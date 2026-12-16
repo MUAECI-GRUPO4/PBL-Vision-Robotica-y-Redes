@@ -37,11 +37,12 @@ class RobotFalso:
         self.t_giro, self.t_rutina, self.t_pieza = t_giro, t_rutina, t_pieza
         self.atascado = False      # la rutina no termina nunca
         self.escrituras = []
+        self.sistema = {}          # variables de solo lectura ($AXIS_ACT...)
         self.lock = threading.Lock()
 
     def leer(self, nombre):
         if nombre.upper() != "ESTADO_G4":
-            return None
+            return self.sistema.get(nombre)
         with self.lock:
             return str(self.estado)
 
@@ -204,7 +205,7 @@ class TestMensajes(unittest.TestCase):
 
 
 class TestPasarela(unittest.TestCase):
-    def arrancar(self, robot=None, kvp_puerto=None, timeout_rutina=1.5, latido_s=1.0):
+    def arrancar(self, robot=None, kvp_puerto=None, timeout_rutina=1.5, latido_s=1.0, telemetry_hz="0"):
         self.robot = robot or RobotFalso()
         self.kvp = KVPFalso(self.robot)
         self.servidor = ServidorFalso()
@@ -213,7 +214,7 @@ class TestPasarela(unittest.TestCase):
         cfg["server"]["port_robot"] = str(self.servidor.puerto)
         cfg["robot"].update({"server_host": "127.0.0.1", "kvp_host": "127.0.0.1",
                              "kvp_port": str(kvp_puerto or self.kvp.server_address[1]),
-                             "kvp_timeout_s": "0.5", "poll_ms": "20", "reconnect_s": "0.2"})
+                             "kvp_timeout_s": "0.5", "poll_ms": "20", "reconnect_s": "0.2", "telemetry_hz": telemetry_hz})
         cfg["protocol"]["order_timeout_s"] = str(timeout_rutina)
         cfg["protocol"]["heartbeat_s"] = str(latido_s)
         self.pasarela = PasarelaRobot(cfg)
@@ -302,6 +303,18 @@ class TestPasarela(unittest.TestCase):
         self.arrancar(kvp_puerto=puerto_cerrado)
         self.servidor.esperar("ERROR", code="KVP_DOWN")
         self.assertNotIn("ERROR", self.servidor.tipos_hasta(0.8), "KVP_DOWN se repite en cada reintento")
+
+    def test_telemetria(self):
+        robot = RobotFalso()
+        robot.sistema = {"$AXIS_ACT": "{E6AXIS: A1 1.0}", "$VEL_ACT": "0.1"}  # $OV_PRO no la da
+        self.arrancar(robot, telemetry_hz="50")
+        muestras = [self.servidor.esperar("ROBOT_TELEMETRY")["body"] for _ in range(5)]
+        self.assertEqual(muestras[0], {"estado_g4": 1, "vars": self.robot.sistema})
+        self.assertEqual(muestras[1]["vars"], {"$AXIS_ACT": "{E6AXIS: A1 1.0}"})  # velocidades, una de cada cuatro
+        self.assertIn("$VEL_ACT", muestras[4]["vars"])
+        orden = self.servidor.enviar_orden("ROTATE")
+        self.assertEqual(self.servidor.esperar("ORDER_DONE")["ref"], orden["id"])
+        self.assertEqual(self.robot.escrituras, [2])  # la telemetría nunca escribe
 
     def test_envia_latidos(self):
         self.arrancar(latido_s=0.2)

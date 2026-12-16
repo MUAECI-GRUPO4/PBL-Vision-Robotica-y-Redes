@@ -1,4 +1,6 @@
-"""Hilo que lee del KRC4 (por la misma conexión KVP del puente) los ejes reales y la fase, para la página web.
+"""Hilo que lee del KRC4 los ejes reales y la fase, para la página web.
+
+Con las pasarelas de Redes los datos no se piden al robot: llegan por el conducto 2 (`RobotDePasarela`).
 
 Nunca ordena nada y nunca debe estorbar al camino HALCON-robot: lee poco (8 Hz los ejes, 2 Hz las velocidades), y si el robot
 no contesta espera antes de reintentar. La página mueve el modelo SOLO con estos datos: ángulos de $AXIS_ACT y velocidades
@@ -31,6 +33,39 @@ def leer_seis(texto):
         return por_nombre
     v = [float(n) for n in NUM.findall(texto)]
     return v[:6] if len(v) >= 6 else None
+
+
+class RobotDePasarela:
+    """Hace de `Kvp` de solo lectura con lo que manda la pasarela del robot (ROBOT_TELEMETRY), sin conectar con el robot.
+
+    Telemetria empieza cada vuelta leyendo ESTADO_G4: esa lectura espera a que llegue una muestra nueva, y las demás salen
+    de lo ya recibido. Si no llega ninguna en `espera` segundos, el robot se da por desconectado: nunca un dato viejo."""
+
+    def __init__(self, espera=1.0):
+        self.espera = espera
+        self.cambio = threading.Condition()
+        self.nueva = False
+        self.vars = {}
+
+    def recibir(self, body):
+        estado, variables = body["estado_g4"], body["vars"]
+        with self.cambio:
+            self.vars.update({k: str(v) for k, v in variables.items()}, ESTADO_G4=str(estado))
+            if "$AXIS_ACT" not in variables:
+                self.vars.pop("$AXIS_ACT", None)  # el robot no ha dado los ejes esta vez
+            self.nueva = True
+            self.cambio.notify_all()
+
+    def leer(self, nombre):
+        with self.cambio:
+            if nombre == "ESTADO_G4":
+                if not self.cambio.wait_for(lambda: self.nueva, self.espera):
+                    self.vars.clear()
+                    raise KvpError("la pasarela del robot no manda telemetría")
+                self.nueva = False
+            if nombre not in self.vars:
+                raise KvpError(f"{nombre}: la pasarela del robot no lo manda")
+            return self.vars[nombre]
 
 
 class Telemetria(threading.Thread):
