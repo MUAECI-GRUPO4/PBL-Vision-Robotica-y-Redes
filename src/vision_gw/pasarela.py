@@ -5,20 +5,23 @@ src/gw_robot y sigue su misma estructura:
 
   HALCON ──cmd ROTAR / APILAR (VCP/1)──► pasarela-V ══PIECE_RESULT══► servidor
   HALCON ◄──estado, ack / nak────────── pasarela-V ◄══ROBOT_STATUS / ERROR══ servidor
+  HALCON ──imagen, pieza_fin...───────► pasarela-V ══VISION_EVENT + JPEG═══► servidor (web)
 
 HALCON no cambia: habla VCP/1 igual que con el puente de src/server/vcp.py.
 Cada orden suya es un resultado de pieza (docs/secuencia-pieza.md):
 
   ROTAR -> class ROTATE    APILAR clase 0 -> GOOD    APILAR otra clase -> BAD
 
-Dos hilos:
+Tres hilos:
   - hilo de red (ejecutar): conecta con el servidor, reintenta si se cae, lee
     los mensajes y lleva los latidos (P5), igual que en la pasarela del robot.
   - hilo de HALCON (EntradaHalcon): responde a cada petición. Un cmd espera
     hasta ack_timeout_s a que el robot empiece la rutina.
+  - hilo de la web (_enviar_web): manda los VISION_EVENT. Una foto sale cuando el robot ya ha
+    aceptado la orden que la sigue: viaja mientras la pieza gira y no retrasa la orden.
 
 Una orden nunca se guarda para más tarde ni se reenvía: sin servidor o sin robot
-se contesta nak a HALCON (P4).
+se contesta nak a HALCON (P4). Los VISION_EVENT sí se guardan: son informativos.
 
 Con [tls] enabled = yes el conducto 1 va por TLS mutuo (src/pki/tls_comun.py), igual
 que en la pasarela del robot: comprueba que el servidor es [tls] server_name y presenta
@@ -26,11 +29,14 @@ el certificado de pasarela-v.
 
 Pendiente:
   - src/proto (DL): sustituir gw_robot/mensajes.py por la librería común.
-  - Miniatura (`thumb`) en PIECE_RESULT; hoy las imágenes van con enviar_imagenes.py.
 """
 
+import base64
+import collections
 import itertools
 import logging
+import os
+import re
 import socket
 import threading
 import time
@@ -42,6 +48,13 @@ from .entrada import EntradaHalcon
 log = logging.getLogger("vision_gw")
 
 TAM_BUFFER = 4096
+TRAMO_ENVIO = 16384       # el tiempo límite del socket se aplica a cada tramo, no a la foto entera
+
+# Mensajes de HALCON que se reenvían a la web, y campo con la ruta de su JPEG
+PARA_LA_WEB = ("pieza_ini", "imagen", "pieza_fin", "evento", "cmd")
+CAMPO_JPEG = {"imagen": "fichero", "pieza_fin": "disco"}
+MAX_PENDIENTES = 500      # unas 10 piezas sin servidor; después se pierde lo más antiguo
+ESPERA_ORDEN_S = 1.0      # una foto sin orden detrás sale pasado este tiempo
 
 # Valor de ESTADO_G4 con el que el robot ejecuta cada clase (docs/variables-krl.md)
 RUTINAS = {"ROTATE": 2, "GOOD": 3, "BAD": 4}
@@ -76,6 +89,7 @@ class PasarelaVision:
             from ..pki import tls_comun  # solo se importa con TLS activado
             self._tls = tls_comun
             self._tls.comprobar_config(cfg, "cliente")  # certificados mal puestos: falla al arrancar
+        self.carpeta_imagenes = v.get("images_dir", "")
         self.nombre_nodo = cfg.get("node", "name", fallback="pasarela_v")
 
         self.max_bytes = cfg.getint("protocol", "max_message_bytes", fallback=1048576)
@@ -84,11 +98,12 @@ class PasarelaVision:
         self.timeout_ack = cfg.getfloat("protocol", "ack_timeout_s", fallback=2.0)
 
         self.entrada = EntradaHalcon(v.get("local_host", "127.0.0.1"), v.getint("local_port", 5600),
-                                     self.responder)
+                                     self.responder, self._halcon_conectado)
         self.emisor = Emisor()
         self._sock = None
         self._ultimo_tx = 0.0
         self._lock_envio = threading.Lock()
+        self._saludado = False        # HELLO enviado en la conexión actual
         self._hilo_halcon = None
         self._parar = threading.Event()
 
@@ -102,7 +117,14 @@ class PasarelaVision:
         self._en_curso = None         # orden que el robot está ejecutando: (cmd, seq de HALCON)
         self._seq_hecho = 0           # seq de HALCON de la última orden terminada
 
+        # Cola de la web, siempre con _hay_web cogido
+        self._hay_web = threading.Condition()
+        self._web = collections.deque(maxlen=MAX_PENDIENTES)
+        self._web_desde = 0.0         # no se manda nada a la web antes de este instante
+        self._halcon = False
+
         # Solo del hilo de HALCON
+        self._ultima_fase = None
         self._seq = itertools.count(1)
         self._sesion = None
         self._ultimo_cmd = None       # (seq, respuesta) del último cmd, por si HALCON lo retransmite
@@ -116,6 +138,7 @@ class PasarelaVision:
             try:
                 sock = socket.create_connection(self.servidor, timeout=5)
                 sock.settimeout(None)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # sin él, un mensaje tras otro puede esperar 40 ms
                 self._sock = self._envolver(sock)
                 log.info("Conectado al servidor %s:%d", *self.servidor)
                 return True
@@ -144,9 +167,12 @@ class PasarelaVision:
             self._hilo_halcon = threading.Thread(target=self.entrada.atender, args=(self._parar,),
                                                  name="halcon", daemon=True)
             self._hilo_halcon.start()
+            threading.Thread(target=self._enviar_web, name="web", daemon=True).start()
         while self.conectar_servidor():
             lector = Lector(self.max_bytes)
             self._enviar(self.emisor.nuevo("HELLO", {"role": "vision", "node": self.nombre_nodo}))
+            self._saludado = True
+            self._enviar_enlace_halcon()
             # recv con tiempo límite para poder mandar latidos aunque el servidor calle
             self._sock.settimeout(min(self.periodo_latido / 2, 0.5))
             ultimo_rx = time.monotonic()
@@ -174,6 +200,7 @@ class PasarelaVision:
                 if not self._parar.is_set():
                     log.warning("Conexión con el servidor perdida: %s", e)
             finally:
+                self._saludado = False
                 with self._lock_envio:
                     sock, self._sock = self._sock, None
                 if sock is not None:
@@ -198,12 +225,85 @@ class PasarelaVision:
                 log.debug("Sin servidor: no se envía %s", msg["type"])
                 return False
             try:
-                self._sock.sendall(codificar(msg))
+                datos = memoryview(codificar(msg))
+                for i in range(0, len(datos), TRAMO_ENVIO):
+                    self._sock.sendall(datos[i:i + TRAMO_ENVIO])
                 self._ultimo_tx = time.monotonic()
                 return True
             except OSError as e:
                 log.warning("No se pudo enviar %s: %s", msg["type"], e)
+                # El mensaje puede haber salido a medias: la conexión ya no vale, el hilo de red reconecta
+                try:
+                    self._sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
                 return False
+
+    # ------------------------------------------------------------------ mensajes para la web
+
+    def _halcon_conectado(self, conectado):
+        self._halcon = conectado
+        if self._saludado:  # si no, va detrás del próximo HELLO
+            self._enviar_enlace_halcon()
+
+    def _enviar_enlace_halcon(self):
+        self._enviar(self.emisor.nuevo("VISION_EVENT", {"halcon": {"t": "enlace", "conectado": self._halcon}}))
+
+    def _para_la_web(self, msg, resp):
+        """Deja en la cola un mensaje de HALCON y su respuesta."""
+        tipo = msg["t"]
+        if tipo == "get_estado":  # HALCON sondea sin parar: solo interesan los cambios
+            fase = tuple(resp.get(k) for k in ("fase", "ciclo", "angulo"))
+            if fase == self._ultima_fase:
+                return
+            self._ultima_fase = fase
+        elif tipo not in PARA_LA_WEB:
+            return
+        with self._hay_web:
+            self._web.append((msg, resp))
+            if tipo == "imagen":
+                self._web_desde = time.monotonic() + ESPERA_ORDEN_S
+            elif tipo == "cmd":
+                self._web_desde = 0.0
+            self._hay_web.notify()
+
+    def _enviar_web(self):
+        """Hilo de la web: vacía la cola en orden, sin estorbar a las órdenes."""
+        while not self._parar.is_set():
+            with self._hay_web:
+                espera = self._web_desde - time.monotonic()
+                if not self._web or not self._saludado or espera > 0:
+                    self._hay_web.wait(min(espera, 0.2) if espera > 0 else 0.2)
+                    continue
+                msg, resp = self._web.popleft()
+            body = {"halcon": msg, "respuesta": resp}
+            jpeg = self._leer_jpeg(msg)
+            if jpeg:
+                body["jpeg"] = base64.b64encode(jpeg).decode("ascii")
+            pieza = "P%s" % msg["pieza"] if msg.get("pieza") else None
+            if not self._enviar(self.emisor.nuevo("VISION_EVENT", body, piece=pieza)):
+                with self._hay_web:
+                    if len(self._web) < MAX_PENDIENTES:
+                        self._web.appendleft((msg, resp))  # se repite al reconectar
+                self._parar.wait(0.2)
+
+    def _leer_jpeg(self, msg):
+        """Bytes del JPEG que anuncia el mensaje, o None. HALCON lo escribe antes de avisar."""
+        ruta = msg.get(CAMPO_JPEG.get(msg["t"]))
+        if not self.carpeta_imagenes or not isinstance(ruta, str) or not ruta:
+            return None
+        # Del mensaje solo se usa el nombre: nunca se lee fuera de images_dir
+        ruta = os.path.join(self.carpeta_imagenes, re.split(r"[\\/]", ruta)[-1])
+        try:
+            with open(ruta, "rb") as f:
+                jpeg = f.read(self.max_bytes)
+        except (OSError, ValueError) as e:
+            log.warning("Foto no enviada: %s", e)
+            return None
+        if not jpeg.startswith(b"\xff\xd8") or len(jpeg) * 4 // 3 + 16384 > self.max_bytes:
+            log.warning("Foto no enviada: %s no es un JPEG o no cabe en max_message_bytes", ruta)
+            return None
+        return jpeg
 
     # ------------------------------------------------------------------ mensajes del servidor
 
@@ -261,6 +361,14 @@ class PasarelaVision:
 
     def responder(self, msg):
         """Una respuesta por petición. La llama el hilo de HALCON."""
+        if msg["t"] == "cmd":
+            with self._hay_web:
+                self._web_desde = float("inf")  # la orden va primero; las fotos, cuando se conteste
+        resp = self._responder(msg)
+        self._para_la_web(msg, resp)
+        return resp
+
+    def _responder(self, msg):
         tipo = msg["t"]
         try:
             if tipo == "cmd":

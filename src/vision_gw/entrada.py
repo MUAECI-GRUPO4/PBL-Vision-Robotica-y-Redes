@@ -23,11 +23,12 @@ SILENCIO_S = 15.0
 
 
 class EntradaHalcon:
-    def __init__(self, host, puerto, responder):
-        """`responder` recibe el mensaje (dict) y devuelve la respuesta (dict)."""
+    def __init__(self, host, puerto, responder, al_conectar=lambda conectado: None):
+        """`responder` recibe el mensaje (dict) y devuelve la respuesta (dict); `al_conectar`, si HALCON está o no."""
         self.host = host
         self.puerto = puerto
         self.responder = responder
+        self.al_conectar = al_conectar
         self._escucha = None
 
     def abrir(self):
@@ -50,12 +51,14 @@ class EntradaHalcon:
                 except socket.timeout:
                     continue
                 log.info("HALCON conectado desde %s:%d", *peer)
+                self.al_conectar(True)
                 with conn:
                     try:
                         self._conversar(conn, parar)
                     except OSError as e:
                         log.warning("Conexión con HALCON perdida: %s", e)
                 log.info("HALCON desconectado")
+                self.al_conectar(False)
         finally:
             self._escucha.close()
 
@@ -94,7 +97,7 @@ class EntradaHalcon:
             msg = json.loads(linea.decode("utf-8"))
         except ValueError:
             msg = None
-        if not isinstance(msg, dict) or "t" not in msg:
+        if not isinstance(msg, dict) or not isinstance(msg.get("t"), str):
             log.warning("Línea de HALCON no válida, descartada: %r", linea[:80])
             return None
         return msg
