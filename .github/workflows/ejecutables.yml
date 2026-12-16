@@ -32,8 +32,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install -r deploy/requirements.txt
-      - run: python deploy/construir.py
+      - if: runner.os == 'Linux'
+        run: bash deploy/construir.sh
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: deploy\construir.bat
       - name: Certificados solo para la prueba
         run: OUT=build/pki bash src/pki/generar_todo.sh
       - run: python deploy/probar.py build/pki/nodos

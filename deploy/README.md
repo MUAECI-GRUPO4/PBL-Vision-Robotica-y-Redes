@@ -52,11 +52,18 @@ Windows puede avisar de que el programa es de un editor desconocido, porque no e
 
 ## Construirlos
 
-GitHub los construye y los prueba en Windows y en Linux (`.github/workflows/ejecutables.yml`) con cada pull request que toque el código y en `main`. Se descargan de **Actions**, en la ejecución, apartado *Artifacts*. A mano, en cada sistema:
+Cada sistema construye solo los suyos. Desde la raíz del repositorio:
+
+| Sistema | Orden | Hace falta |
+|---|---|---|
+| Linux | `bash deploy/construir.sh` | Python 3.12 o superior con `venv` |
+| Windows | doble clic en `deploy\construir.bat` | Python 3.12 o superior y Git |
+
+Quedan en `dist/`: una carpeta por equipo, ya lista, y un `.tar.gz` o `.zip` de cada una. Cada vez se borra y se rehace `dist/`: no guardar ahí los certificados ni un `config.ini` ya rellenado. Los de Linux funcionan en sistemas iguales o más nuevos que el que los construye.
+
+GitHub también los construye y los prueba en Windows y en Linux (`.github/workflows/ejecutables.yml`) con cada pull request que toque el código y en `main`. Se descargan de **Actions**, en la ejecución, apartado *Artifacts*. Para probarlos a mano (en Windows, desde Git Bash):
 
 ```bash
-pip install -r deploy/requirements.txt
-python deploy/construir.py
 OUT=build/pki bash src/pki/generar_todo.sh     # certificados solo para la prueba
 python deploy/probar.py build/pki/nodos
 ```

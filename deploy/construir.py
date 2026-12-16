@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Construye los tres ejecutables para el sistema en el que se lanza y deja una carpeta lista por equipo.
 
-    pip install -r deploy/requirements.txt
-    python deploy/construir.py            ->  dist/pbl-vision/, dist/pbl-robot/, dist/pbl-servidor/ y sus .zip
+    bash deploy/construir.sh  (Linux)  o  deploy\\construir.bat  (Windows)   ->  dist/pbl-vision/, dist/pbl-robot/, dist/pbl-servidor/ y sus .zip
 
 PyInstaller no construye para otro sistema: el .exe se hace en Windows y el de Linux en Linux. Los dos salen
 solos de .github/workflows/ejecutables.yml.
