@@ -29,11 +29,15 @@ Con `[tls] enabled = yes` el conducto 1 va por TLS mutuo con [`src/pki`](../pki/
 | `ack` de un `cmd` | llega `ROBOT_STATUS` de esa pieza con la rutina en marcha |
 | `nak` de un `cmd` | llega `ERROR`, se cae el enlace o pasan `ack_timeout_s` |
 | `get_estado` | se contesta con el último `ROBOT_STATUS` |
-| `imagen` | no se envía; su mejor lectura da `text`, `confidence` y `region` |
-| `hello`, `hb`, `pieza_ini`, `pieza_fin`, `evento` | no se envían; se contestan en la pasarela |
+| `imagen` | `VISION_EVENT` con el JPEG de la vista; su mejor lectura da `text`, `confidence` y `region` |
+| `pieza_fin` | `VISION_EVENT` con el JPEG del disco |
+| `pieza_ini`, `evento`, `cmd`, cambios de `get_estado` | `VISION_EVENT`, para la web |
+| `hello`, `hb` | no se envían; se contestan en la pasarela |
 
 - **Identificador de pieza:** HALCON ya crea `AAAAMMDD-HHMMSS-nnn`; la pasarela le pone la `P` delante.
 - **Sin servidor o sin robot:** HALCON recibe `fase` = `DESCONOCIDO` y `nak enlace_robot`. Las órdenes no se guardan para enviarlas después: el robot podría moverse cuando ya nadie lo espera (P4).
+- **Fotos:** la pasarela lee el JPEG de `images_dir` (del mensaje solo usa el nombre del fichero) y lo manda por el conducto 1, con TLS si está activado. Sale cuando el robot ya ha aceptado la orden, así que viaja mientras la pieza gira. Si falta el fichero o no cabe en `max_message_bytes`, el mensaje va sin foto.
+- **Web sin servidor:** los `VISION_EVENT` sí se guardan (hasta 500) y se mandan al reconectar.
 - **Retransmisiones:** si HALCON repite un `cmd` con el mismo `seq`, recibe la misma respuesta y la orden no se repite.
 
 ## Ficheros
@@ -43,11 +47,9 @@ Con `[tls] enabled = yes` el conducto 1 va por TLS mutuo con [`src/pki`](../pki/
 | `__main__.py` | arranque y `--config` |
 | `pasarela.py` | `PasarelaVision`: conducto 1 (latidos y reconexión) y traducción |
 | `entrada.py` | `EntradaHalcon`: servidor TCP local para HALCON |
-| `enviar_imagenes.py` | programa aparte: manda los JPEG de HALCON al puerto 5600 del servidor |
+| `enviar_imagenes.py` | solo para HALCON conectado directamente al servidor, sin pasarela: manda los JPEG al puerto 5600, **en claro** |
 
 ## Pendiente
 
-1. **Web.** La página de `src/server` se alimenta de los mensajes VCP que HALCON manda al puerto 5600 del servidor. Con HALCON conectado a la pasarela no le llegan `pieza_ini`, `imagen`, `pieza_fin` ni `evento`. Falta acordar cómo viajan por el conducto 1.
-2. **Puerto 5600.** Lo usan la pasarela y el puente del servidor. Si corren en el mismo equipo, hay que cambiar uno.
-3. **Miniatura** (`thumb`) en `PIECE_RESULT` (contratos, pregunta 4).
-4. **`src/proto`:** hasta que exista, se usa `src/gw_robot/mensajes.py`.
+1. **Puerto 5600.** Lo usan la pasarela y el puente del servidor. Si corren en el mismo equipo, hay que cambiar uno.
+2. **`src/proto`:** hasta que exista, se usa `src/gw_robot/mensajes.py`.

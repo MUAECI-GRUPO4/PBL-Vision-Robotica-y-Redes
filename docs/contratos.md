@@ -54,6 +54,7 @@ TCP entrega un flujo de bytes. Cada mensaje va así:
 | `HELLO_ACK` | servidor a pasarela | -- |
 | `HEARTBEAT` | ambos sentidos, cada `heartbeat_s` | -- (el extremo se da por caído tras `missed_beats` sin recibir nada, P5) |
 | `PIECE_RESULT` | visión a servidor | `ACK` |
+| `VISION_EVENT` | visión a servidor | -- (informativo: alimenta la web y no mueve el robot) |
 | `ORDER` | servidor a pasarela-R | `ORDER_ACK` en menos de `ack_timeout_s` (P4) |
 | `ORDER_ACK` | pasarela-R a servidor | -- |
 | `ROBOT_STATUS` | pasarela-R a servidor | -- (al cambiar y cada segundo mientras `RUNNING`) |
@@ -76,7 +77,11 @@ Ejemplos:
 ```
 
 ```json
-{"v":1,"type":"PIECE_RESULT","id":3,"piece":"P20261207-101530-001","ts":"2026-12-07T10:15:30.512Z","body":{"text":"AB-1234","confidence":0.97,"class":"B","region":[120,80,200,60],"thumb":"<JPEG en base64>"}}
+{"v":1,"type":"PIECE_RESULT","id":3,"piece":"P20261207-101530-001","ts":"2026-12-07T10:15:30.512Z","body":{"text":"AB-1234","confidence":0.97,"class":"B","region":[120,80,200,60]}}
+```
+
+```json
+{"v":1,"type":"VISION_EVENT","id":5,"piece":"P20261207-101530-001","ts":"2026-12-07T10:15:30.710Z","body":{"halcon":{"t":"imagen","pieza":"20261207-101530-001","paso":0,"fichero":"imagenes/20261207-101530-001_00.jpg"},"respuesta":{"t":"ack"},"jpeg":"<JPEG en base64>"}}
 ```
 
 ```json
@@ -103,7 +108,15 @@ Ejemplos:
 {"v":1,"type":"ERROR","id":8,"ref":4,"piece":"P20261207-101530-001","ts":"2026-12-07T10:15:32.540Z","body":{"code":"TIMEOUT","msg":"el robot no confirmó la orden"}}
 ```
 
-Contenido de `PIECE_RESULT`: `class` es `A`, `B` o `REJECT`. Si el OCR no lee el código o la confianza es baja, la pieza va a `REJECT` (R2). `thumb` es una miniatura (la imagen completa no viaja por el conducto 1; se medirá su coste en la latencia).
+Contenido de `PIECE_RESULT`: `class` es `A`, `B` o `REJECT`. Si el OCR no lee el código o la confianza es baja, la pieza va a `REJECT` (R2).
+
+Contenido de `VISION_EVENT`:
+
+- `halcon`: mensaje de HALCON tal cual (`pieza_ini`, `imagen`, `pieza_fin`, `evento`, `cmd`, o `get_estado` cuando cambia la fase), o `{"t":"enlace","conectado":true}` si HALCON se conecta o se va de la pasarela.
+- `respuesta`: lo que la pasarela contestó a HALCON (no va en `enlace`).
+- `jpeg`: solo en `imagen` (la vista) y `pieza_fin` (el disco), si hay foto. El mensaje entero debe caber en `max_message_bytes`.
+
+La foto se envía **después** de que el robot acepte la orden que la sigue, para no retrasarla. Si se cae el servidor, la pasarela guarda estos mensajes y los envía al reconectar; uno puede llegar repetido.
 
 ## 5. Ciclo de una pieza
 
@@ -136,4 +149,4 @@ Si `ORDER_ACK` no llega en `ack_timeout_s`, el servidor lo registra como error d
 1. ¿Cómo entrega HALCON el resultado a la pasarela de visión? Propuesta: por TCP local en claro, con el mismo formato de mensaje `PIECE_RESULT`. Se acuerda con Visión.
 2. ¿Qué variables globales de KRL usa la pasarela-R para la orden y para el fin de rutina? Lo cierra Diego con Robótica en C1.
 3. ¿Qué clases hay y qué rutina corresponde a cada una? Lo fija Robótica.
-4. ¿Miniatura o imagen comprimida? Se decide con la medida de latencia (R4).
+4. ~~¿Miniatura o imagen comprimida?~~ Propuesta: el JPEG que ya guarda HALCON, en `VISION_EVENT` y detrás de la orden. Medido con enlaces simulados, así no retrasa la orden; falta repetirlo en la red del laboratorio (R4).

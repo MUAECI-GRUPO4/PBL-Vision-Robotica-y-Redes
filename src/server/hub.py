@@ -61,6 +61,7 @@ class Hub:
         self.subs = set()
         self.enlace = {"halcon": False, "robot": False}
         self.conexiones_halcon = 0
+        self.halcon_en_pasarela = False
         self.fase, self.ciclo, self.angulo, self.estado_g4 = "DESCONOCIDO", 0, 0.0, None
         self.ejes = None
         self.vel = None
@@ -155,7 +156,13 @@ class Hub:
     def halcon(self, delta):
         with self.lock:
             self.conexiones_halcon = max(0, self.conexiones_halcon + delta)
-            self._cambiar_enlace("halcon", self.conexiones_halcon > 0)
+            self._cambiar_enlace("halcon", self.conexiones_halcon > 0 or self.halcon_en_pasarela)
+
+    def halcon_pasarela(self, conectado):
+        """HALCON conectado (o no) a la pasarela de visión, en vez de al puerto 5600 de este servidor."""
+        with self.lock:
+            self.halcon_en_pasarela = conectado
+            self._cambiar_enlace("halcon", self.conexiones_halcon > 0 or conectado)
 
     def robot(self, vivo, ejes=None, estado_g4=None, fase=None, vel=None):
         """Lo que lee Telemetria. `ejes` None = no hay lectura de ejes (no cambia nada si `vivo` es False).

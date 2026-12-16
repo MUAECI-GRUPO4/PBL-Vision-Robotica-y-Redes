@@ -84,11 +84,12 @@ Sin probar: HALCON real en el PC con el servidor en el portátil y `enviar_image
 ## Cómo viajan las imágenes
 1. HALCON guarda cada vista como `halcon/imagenes/<pieza>_<paso>.jpg` y manda el mensaje VCP `imagen` con la **ruta** (`fichero`), no los bytes.
 2. Si el servidor está en el mismo equipo, lee el JPEG del disco y no hace falta nada más.
-3. Si está en otro equipo, `enviar_imagenes.py` (en el PC de HALCON) mira la carpeta cada 0,2 s y manda cada JPEG nuevo en una línea `img_push` (JSON con el JPEG en base64) por una conexión **saliente** al puerto 5600, el mismo de HALCON.
+3. Si está en otro equipo **con la pasarela de visión** (`--config-conductos`), el JPEG llega dentro de `VISION_EVENT` por el conducto 1, con TLS si está activado. El servidor lo guarda en `--imagenes` antes de publicar el evento, con las mismas comprobaciones que `img_push`.
+4. Sin pasarela y en otro equipo, `enviar_imagenes.py` (en el PC de HALCON) mira la carpeta cada 0,2 s y manda cada JPEG nuevo en una línea `img_push` (JSON con el JPEG en base64) por una conexión **saliente** al puerto 5600, el mismo de HALCON.
    El servidor solo la acepta desde `--halcon-ip`, con nombre simple `.jpg`, ≤ 8 MB y cabecera JPEG (`FF D8`); la guarda en `--imagenes` y responde `ack`.
-4. El hub publica un evento SSE `imagen` con la URL `/img/<nombre>.jpg`, el ángulo y el resultado de esa vista.
-5. El navegador pide la imagen por HTTP. Si todavía no ha llegado, el servidor espera hasta 4 s.
-6. Con las 24 vistas el navegador monta el disco desenrollado (coincide con `disco_montar` de HALCON, diferencia media 2/255); al acabar, `pieza_fin` trae además el disco de HALCON (`<pieza>_disco.jpg`).
+5. El hub publica un evento SSE `imagen` con la URL `/img/<nombre>.jpg`, el ángulo y el resultado de esa vista.
+6. El navegador pide la imagen por HTTP. Si todavía no ha llegado, el servidor espera hasta 4 s.
+7. Con las 24 vistas el navegador monta el disco desenrollado (coincide con `disco_montar` de HALCON, diferencia media 2/255); al acabar, `pieza_fin` trae además el disco de HALCON (`<pieza>_disco.jpg`).
 
 Por qué así: el cortafuegos del PC del laboratorio descartaba las conexiones entrantes (la vía antigua por el 8082 daba `timed out`), así que es el PC quien abre la conexión.
 Base64 porque VCP/1 es JSON por líneas; el SSE lleva solo la URL para que un navegador lento no retrase a HALCON.

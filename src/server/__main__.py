@@ -22,7 +22,7 @@ from conductos import ServidorIntermedio
 from hub import Hub
 from kvp import Kvp
 from telemetria import Telemetria
-from vcp import Manejador, Puente, PuenteG4, Servidor, log
+from vcp import Manejador, Puente, PuenteG4, Servidor, evento_de_pasarela, log
 
 AQUI = Path(__file__).resolve().parent
 RAIZ = AQUI.parent.parent
@@ -104,7 +104,6 @@ def main():
             p.error(f"no se pudo leer {a.config_conductos}")
         logging.basicConfig(level=cfg.get("node", "log_level", fallback="INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         conductos = ServidorIntermedio(cfg)
-        conductos.iniciar()
     srv = Servidor((a.host, a.puerto), Manejador)
     kvp = Kvp(a.kvp_host, a.kvp_puerto)
     srv.puente = Puente(kvp) if a.modo == "v" else PuenteG4(kvp, a.grados_fijos, a.var_clase)
@@ -129,11 +128,15 @@ def main():
         else:
             srv.hub = hub
             hub.conductos = conductos
+            if conductos:
+                conductos.al_evento_vision = lambda body: evento_de_pasarela(hub, srv.imagenes, body)
             Telemetria(Kvp(a.kvp_host, a.kvp_puerto, timeout=1.0), hub, a.modo).start()
             lan = ips_lan() if a.web_host == "0.0.0.0" else []
             log(f"web: http://localhost:{a.web_puerto}  ·  imágenes en {imagenes}")
             if lan:
                 log("web: desde el portátil o el móvil (misma red): " + "  o  ".join(f"http://{i}:{a.web_puerto}" for i in lan))
+    if conductos:
+        conductos.iniciar()  # con la web ya preparada, para no perder los primeros eventos
     log(f"modo {a.modo}; escuchando a HALCON en {a.host}:{a.puerto}; KVP en {a.kvp_host}:{a.kvp_puerto}")
     try:
         srv.serve_forever()

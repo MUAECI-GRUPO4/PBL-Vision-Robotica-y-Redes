@@ -106,6 +106,7 @@ class PasarelaRobot:
             try:
                 sock = socket.create_connection(self.servidor, timeout=5)
                 sock.settimeout(None)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # sin él, un mensaje tras otro puede esperar 40 ms
                 self._sock = self._envolver(sock)
                 log.info("Conectado al servidor %s:%d", *self.servidor)
                 return True

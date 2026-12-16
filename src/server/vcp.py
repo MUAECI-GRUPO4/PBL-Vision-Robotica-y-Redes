@@ -13,7 +13,7 @@ from datetime import datetime
 
 import depuracion
 import web
-from hub import FICHERO
+from hub import FICHERO, nombre_jpg
 from kvp import KvpError
 
 MAX_LINEA = 8192
@@ -29,6 +29,36 @@ def ts():
 def log(txt):
     print(f"{ts()} {txt}", flush=True)
     depuracion.reg("puente", txt)
+
+
+def guardar_imagen(carpeta, nombre, b64):
+    """Guarda un JPEG recibido y devuelve su tamaño. ValueError si no es un nombre simple .jpg, <= 8 MB y con cabecera JPEG."""
+    datos = base64.b64decode(b64, validate=True)
+    if not FICHERO.match(nombre) or nombre.split(".")[0].upper() in web.RESERVADOS or len(datos) > MAX_IMG or not datos.startswith(b"\xff\xd8"):
+        raise ValueError("imagen no valida")
+    carpeta.mkdir(parents=True, exist_ok=True)
+    tmp = carpeta / (nombre + ".part")
+    tmp.write_bytes(datos)
+    os.replace(tmp, carpeta / nombre)
+    return len(datos)
+
+
+def evento_de_pasarela(hub, imagenes, body):
+    """VISION_EVENT de la pasarela de visión: guarda la foto, si la lleva, y pasa el mensaje de HALCON a la web."""
+    msg = dict(body["halcon"])
+    if msg.get("t") == "enlace":
+        return hub.halcon_pasarela(bool(msg.get("conectado")))
+    campo = {"imagen": "fichero", "pieza_fin": "disco"}.get(msg.get("t"))
+    if campo:
+        nombre = nombre_jpg(msg.get(campo))
+        try:
+            if body.get("jpeg"):
+                guardar_imagen(imagenes, nombre, body["jpeg"])
+        except (ValueError, TypeError, OSError) as e:
+            log(f"foto de la pasarela rechazada: {e}")
+        if not nombre or not (imagenes / nombre).is_file():
+            msg[campo] = ""  # sin foto, la web no enlaza una imagen que no existe
+    hub.desde_vcp(msg, body.get("respuesta") or {})
 
 
 class Puente:
@@ -229,15 +259,8 @@ class Manejador(socketserver.StreamRequestHandler):
         try:
             msg = json.loads(linea.decode("ascii"))
             nombre = msg["nombre"]
-            datos = base64.b64decode(msg["b64"], validate=True)
-            if not FICHERO.match(nombre) or nombre.split(".")[0].upper() in web.RESERVADOS or len(datos) > MAX_IMG or not datos.startswith(b"\xff\xd8"):
-                raise ValueError("imagen no valida")
-            destino = self.server.imagenes / nombre
-            self.server.imagenes.mkdir(parents=True, exist_ok=True)
-            tmp = destino.with_name(nombre + ".part")
-            tmp.write_bytes(datos)
-            os.replace(tmp, destino)
-            log(f"imagen recibida {nombre} ({len(datos) // 1024} KB)")
+            tam = guardar_imagen(self.server.imagenes, nombre, msg["b64"])
+            log(f"imagen recibida {nombre} ({tam // 1024} KB)")
             r = {"t": "ack", "nombre": nombre}
         except (ValueError, KeyError, TypeError, OSError) as e:
             log(f"img_push rechazado: {e}")

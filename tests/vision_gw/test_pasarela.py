@@ -8,6 +8,7 @@ Desde la raíz del repositorio:
     python tests/vision_gw/test_pasarela.py
 """
 
+import base64
 import configparser
 import json
 import os
@@ -81,7 +82,9 @@ class TestPasarelaVision(unittest.TestCase):
         self.cfg["server"].update({"host": "127.0.0.1", "port_vision": "0", "port_robot": "0"})
         self.cfg["protocol"].update({"heartbeat_s": "0.2", "ack_timeout_s": "0.5"})
         self.cfg["robot"].update({"kvp_host": "127.0.0.1", "kvp_timeout_s": "0.5", "poll_ms": "20", "reconnect_s": "0.1"})
-        self.cfg["vision"].update({"local_port": "0", "reconnect_s": "0.1"})
+        self.fotos = tempfile.TemporaryDirectory()
+        self.addCleanup(self.fotos.cleanup)
+        self.cfg["vision"].update({"local_port": "0", "reconnect_s": "0.1", "images_dir": self.fotos.name})
 
     def tearDown(self):
         for f in reversed(self.cerrar):
@@ -98,6 +101,8 @@ class TestPasarelaVision(unittest.TestCase):
         for nombre in ("vision", "robot"):  # puertos asignados: los usan las pasarelas y el rearranque
             self.cfg["server"]["port_" + nombre] = str(self.servidor.puertos[nombre])
         self.resultados = []
+        self.web = []  # (instante, body) de cada VISION_EVENT
+        self.servidor.al_evento_vision = lambda body: self.web.append((time.monotonic(), body))
         original = self.servidor._resultado_pieza
         self.servidor._resultado_pieza = lambda msg: (self.resultados.append(msg), original(msg))
 
@@ -248,6 +253,104 @@ class TestPasarelaVision(unittest.TestCase):
         h.esperar(fase="DESCONOCIDO")
         self.robot.leer = leer
         h.esperar(fase="EN_POSICION")  # mismo ESTADO_G4 que antes de la caída
+
+    # -------------------------------------------------------------- fotos y eventos para la web
+
+    def foto(self, nombre, tam=40000):
+        datos = b"\xff\xd8" + os.urandom(tam)
+        with open(os.path.join(self.fotos.name, nombre), "wb") as f:
+            f.write(datos)
+        return datos
+
+    def eventos(self, tipo, n=1, timeout=ESPERA_S):
+        """Espera a que lleguen n VISION_EVENT de ese tipo y devuelve todos los (instante, body)."""
+        fin = time.monotonic() + timeout
+        while True:
+            lista = [e for e in self.web if e[1]["halcon"]["t"] == tipo]
+            if len(lista) >= n or time.monotonic() > fin:
+                self.assertGreaterEqual(len(lista), n, tipo)
+                return lista
+            time.sleep(0.01)
+
+    def test_la_foto_llega_entera_y_despues_de_la_orden(self):
+        h = self.arrancar()
+        vista, disco = self.foto("a_00.jpg"), self.foto("a_disco.jpg", 250000)
+        h.pedir("pieza_ini", pieza=PIEZA, ciclo=1)
+        h.pedir("imagen", pieza=PIEZA, paso=0, fichero="C:\\vision\\imagenes\\a_00.jpg")
+        self.assertEqual(h.rotar()["t"], "ack")
+        ack = time.monotonic()
+        t, body = self.eventos("imagen")[0]
+        self.assertEqual(base64.b64decode(body["jpeg"]), vista)
+        self.assertEqual(body["respuesta"]["t"], "ack")
+        self.assertGreater(t, ack - 0.02)  # sale al contestar a HALCON, nunca antes de la orden
+        self.assertEqual(len(self.resultados), 1)
+        h.pedir("pieza_fin", pieza=PIEZA, clase=0, disco="imagenes/a_disco.jpg")
+        self.assertEqual(base64.b64decode(self.eventos("pieza_fin")[0][1]["jpeg"]), disco)
+        orden = [b["halcon"]["t"] for _, b in self.web if b["halcon"]["t"] not in ("enlace", "get_estado")]
+        self.assertEqual(orden, ["pieza_ini", "imagen", "cmd", "pieza_fin"])
+
+    def test_foto_sin_orden_detras(self):
+        h = self.arrancar()
+        self.foto("a_00.jpg")
+        h.pedir("imagen", pieza=PIEZA, paso=0, fichero="a_00.jpg")
+        self.assertIn("jpeg", self.eventos("imagen")[0][1])
+
+    def test_foto_que_no_se_puede_mandar(self):
+        h = self.arrancar()
+        self.foto("grande.jpg", 900000)
+        with open(os.path.join(self.fotos.name, "texto.jpg"), "wb") as f:
+            f.write(b"no es un jpeg")
+        rutas = ["no_esta.jpg", "grande.jpg", "texto.jpg", "..", "/etc/passwd", "", 7, "a\0.jpg"]
+        for paso, ruta in enumerate(rutas):
+            self.assertEqual(h.pedir("imagen", pieza=PIEZA, paso=paso, fichero=ruta)["t"], "ack")
+        for _, body in self.eventos("imagen", len(rutas)):
+            self.assertNotIn("jpeg", body)
+        self.assertEqual(h.rotar()["t"], "ack")  # el conducto sigue bien
+
+    def test_fotos_guardadas_mientras_no_hay_servidor(self):
+        h = self.arrancar()
+        self.servidor.detener()
+        h.esperar(fase="DESCONOCIDO")
+        fotos = [self.foto("a_%02d.jpg" % n) for n in range(5)]
+        for n in range(5):
+            h.pedir("imagen", pieza=PIEZA, paso=n, fichero="a_%02d.jpg" % n)
+        time.sleep(0.6)
+        self.arrancar_servidor()
+        llegan = [base64.b64decode(b["jpeg"]) for _, b in self.eventos("imagen", 5)]
+        self.assertEqual(llegan, fotos)
+
+    def test_envio_a_medias_corta_la_conexion(self):
+        h = self.arrancar()
+        self.foto("a_00.jpg", 250000)
+        sock, tramos = self.gw_vision._sock, []
+
+        class Falla:
+            def __getattr__(self, nombre):
+                return getattr(sock, nombre)
+
+            def sendall(self, datos):
+                if len(datos) == 16384:  # solo los tramos de la foto, no los latidos
+                    tramos.append(1)
+                if len(tramos) > 3:
+                    raise socket.timeout("timed out")
+                sock.sendall(datos)
+
+        h.pedir("imagen", pieza=PIEZA, paso=0, fichero="a_00.jpg")
+        self.gw_vision._sock = Falla()
+        self.assertIn("jpeg", self.eventos("imagen")[0][1])  # reconecta y la repite entera
+        self.assertEqual(len(tramos), 4)
+        self.assertIsNot(self.gw_vision._sock, sock)
+        h.esperar(fase="EN_POSICION")
+        self.assertEqual(h.rotar()["t"], "ack")
+
+    def test_la_web_sabe_si_halcon_esta(self):
+        h = self.arrancar()
+        h.cerrar()
+        self.assertTrue(any(b["halcon"]["conectado"] for _, b in self.eventos("enlace", 2)))
+        fin = time.monotonic() + ESPERA_S
+        while self.eventos("enlace")[-1][1]["halcon"]["conectado"] and time.monotonic() < fin:
+            time.sleep(0.01)
+        self.assertFalse(self.eventos("enlace")[-1][1]["halcon"]["conectado"])
 
     # -------------------------------------------------------------- entrada local
 

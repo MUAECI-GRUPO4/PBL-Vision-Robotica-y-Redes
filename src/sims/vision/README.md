@@ -11,7 +11,7 @@ simulador de visión ──(TCP local, en claro)──▶ pasarela-V ══condu
 ## Qué hace
 
 - Se conecta a la entrada local de la pasarela (`vision.local_host`, `vision.local_port`).
-- Envía resultados (`text`, `confidence`, `class`, `region`, `thumb`) según el formato de `PIECE_RESULT` de [`docs/contratos.md`](../../../docs/contratos.md).
+- Envía resultados (`text`, `confidence`, `class`, `region`) según el formato de `PIECE_RESULT` de [`docs/contratos.md`](../../../docs/contratos.md).
 - Modos previstos:
   - **Periódico:** una pieza cada N segundos, con clases al azar.
   - **Manual:** una pieza cada vez que se pulsa una tecla, eligiendo la clase.
