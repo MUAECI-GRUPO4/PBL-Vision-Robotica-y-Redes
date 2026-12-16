@@ -15,7 +15,7 @@ import json
 import logging
 import socket
 import sys
-import threading
+import time
 from pathlib import Path
 
 import depuracion
@@ -166,7 +166,8 @@ def main():
         if srv:
             srv.serve_forever()
         else:
-            threading.Event().wait()
+            while True:
+                time.sleep(1)  # en Windows, una espera sin límite no deja parar con Ctrl+C
     except KeyboardInterrupt:
         pass
     finally:
