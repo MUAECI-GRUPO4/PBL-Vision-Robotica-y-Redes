@@ -15,6 +15,9 @@ export MSYS_NO_PATHCONV=1
 OUT=${1:-${OUT:-./salida}}
 NOMBRE=${2:-"PBL1 Grupo 4 CA raiz"}
 DIAS=${DIAS:-3650}
+# Git Bash: openssl.exe es un programa de Windows y, con MSYS_NO_PATHCONV, no entiende "/d/...".
+# cygpath -m lo deja como "D:/..." (vale para bash y para openssl). En Linux no existe cygpath.
+if command -v cygpath >/dev/null 2>&1; then OUT=$(cygpath -m "$OUT"); fi
 
 # Regenerar la CA invalida todos los certificados emitidos con ella: se exige confirmarlo.
 if [ -e "$OUT/private/ca.key" ] && [ "${FORZAR:-0}" != 1 ]; then

@@ -7,3 +7,6 @@ __pycache__/
 certs/
 config/*.ini
 !config/ejemplo.ini
+# Ejecutables (deploy/construir.py)
+build/
+dist/

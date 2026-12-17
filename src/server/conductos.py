@@ -219,7 +219,8 @@ class ServidorIntermedio:
         """Abre los sockets de escucha y lanza un hilo de aceptación por conducto y el de latidos."""
         for nombre, puerto in self.puertos.items():
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if os.name != "nt":  # en Windows esta opción dejaría abrir un puerto que ya usa otro programa
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((self.host, puerto))
             sock.listen(1)
             sock.settimeout(0.5)  # para poder comprobar _parar

@@ -1,0 +1,49 @@
+# Construye y prueba los ejecutables de los tres equipos en Windows y en Linux.
+# Se descargan de la pestaña Actions, en la ejecución, apartado Artifacts.
+name: ejecutables
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [src/**, deploy/**, .github/workflows/ejecutables.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  construir:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ubuntu 22.04 y no la última: un binario de Linux no arranca en sistemas más antiguos que el que lo construye
+        include:
+          - {so: windows-latest, nombre: windows}
+          - {so: ubuntu-22.04, nombre: linux}
+    runs-on: ${{ matrix.so }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Programa de HALCON (rama de Visión)
+        run: git fetch --depth 1 origin pbl1/vision-final:refs/remotes/origin/pbl1/vision-final || test -d vision/hdevelop
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - if: runner.os == 'Linux'
+        run: bash deploy/construir.sh
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: deploy\construir.bat
+      - name: Certificados solo para la prueba
+        run: OUT=build/pki bash src/pki/generar_todo.sh
+      - run: python deploy/probar.py build/pki/nodos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ejecutables-${{ matrix.nombre }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error

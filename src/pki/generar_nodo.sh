@@ -27,6 +27,11 @@ SAN=$3
 CA_DIR=${CA_DIR:-./salida}
 OUT=${OUT:-./salida}
 DIAS=${DIAS:-365}
+# Git Bash: openssl.exe no entiende "/d/..." (ver generar_ca.sh); cygpath -m lo deja como "D:/...".
+if command -v cygpath >/dev/null 2>&1; then
+  CA_DIR=$(cygpath -m "$CA_DIR")
+  OUT=$(cygpath -m "$OUT")
+fi
 
 # El uso extendido (EKU) limita el certificado a su papel en TLS
 case "$ROL" in

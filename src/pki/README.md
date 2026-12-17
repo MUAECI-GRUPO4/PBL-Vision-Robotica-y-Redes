@@ -18,6 +18,29 @@ Aquí solo van los **scripts**: las claves privadas y los certificados generados
 Requisitos: `bash` y OpenSSL 3. En Windows, ejecutar desde **Git Bash** (trae los dos).
 Los scripts los ejecuta **solo quien gestiona la CA**, una vez; el resto de nodos recibe los ficheros ya hechos.
 
+### Paso a paso en Windows o en Linux
+
+Conviene dejar la salida **fuera del repositorio** con `OUT` (ruta relativa o absoluta): así `private/ca.key` no acaba nunca en una copia del repositorio ni en `dist/`.
+
+**Windows** (abrir *Git Bash* desde el menú Inicio; no sirven PowerShell ni `cmd`):
+
+```bash
+cd /d/ruta/al/PBL-Vision-Robotica-y-Redes        # la unidad D: es /d/ en Git Bash
+OUT=/d/ruta/pki bash src/pki/generar_todo.sh     # también vale OUT=../pki o OUT=D:/ruta/pki
+```
+
+**Linux**:
+
+```bash
+cd ~/PBL-Vision-Robotica-y-Redes
+OUT=~/pki bash src/pki/generar_todo.sh
+chmod 700 ~/pki/nodos/* && chmod 600 ~/pki/nodos/*/*.key
+```
+
+En los dos casos tiene que salir `OK` para los tres nodos y quedar `<OUT>/nodos/{servidor,pasarela_v,pasarela_r}/` con tres ficheros cada una. Después, cada carpeta va por USB a `certs/` de su equipo (en Windows, por ejemplo, `Copy-Item F:\pki\pasarela_v\* C:\PBL\pbl-vision\certs\`). Al terminar, borrar el USB. `<OUT>/private/` se queda solo en este equipo.
+
+> En Git Bash, `openssl.exe` es un programa de Windows y no entiende rutas como `/d/...`. Los scripts las convierten solos con `cygpath -m` (`/d/ruta` → `D:/ruta`); en Linux esa conversión no se hace porque `cygpath` no existe.
+
 ### Los tres nodos de una vez (C2)
 
 ```bash
