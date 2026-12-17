@@ -23,6 +23,8 @@ export MSYS_NO_PATHCONV=1
 
 DIR=$(cd "$(dirname "$0")" && pwd)
 export OUT=${OUT:-./salida}
+# Git Bash: openssl.exe no entiende "/d/..." (ver generar_ca.sh); cygpath -m lo deja como "D:/...".
+if command -v cygpath >/dev/null 2>&1; then OUT=$(cygpath -m "$OUT"); fi
 export CA_DIR=$OUT
 export DIAS=${DIAS:-365}
 
